@@ -180,7 +180,6 @@ export function nextStep(project: Project, a: Assessment, claimId: string): Next
   const result = a.byId[claimId];
   if (!claim || !result) return { text: '' };
   const sources = new Map(project.sources.map((s) => [s.id, s]));
-  const claims = new Map(project.claims.map((c) => [c.id, c]));
   const waiting = claimsWaitingOn(project, a);
   const plural = (n: number, one: string, many: string) => (n === 1 ? one : `${n} ${many}`);
 
@@ -202,10 +201,33 @@ export function nextStep(project: Project, a: Assessment, claimId: string): Next
     };
   }
 
-  // Thin from below: look through the weak claims underneath, nearest first.
+  return stepFromBelow(project, a, claim.restsOnClaimIds, claimId) ?? { text: 'Remove the loop in what it rests on.', claimId };
+}
+
+/**
+ * The thesis card uses the same logic, with the claims directly under the
+ * thesis standing in for "what it rests on".
+ */
+export function thesisNextStep(project: Project, a: Assessment): NextStep {
+  if (!project.claims.length) return { text: 'Add the first claim your thesis rests on.' };
+  if (a.thesis.state === 'HOLDS') return { text: 'Nothing needed: the thesis holds.' };
+  return stepFromBelow(project, a, a.topLevelIds, null) ?? { text: 'Nothing needed: the thesis holds.' };
+}
+
+/**
+ * Something weak underneath: look through the weak claims below, nearest
+ * first. Read the unread source the most of them wait on; failing that,
+ * fill the first open claim.
+ */
+function stepFromBelow(project: Project, a: Assessment, startIds: string[], selfId: string | null): NextStep | null {
+  const sources = new Map(project.sources.map((s) => [s.id, s]));
+  const claims = new Map(project.claims.map((c) => [c.id, c]));
+  const waiting = claimsWaitingOn(project, a);
+  const plural = (n: number, one: string, many: string) => (n === 1 ? one : `${n} ${many}`);
+
   const order: string[] = [];
-  const seen = new Set<string>([claimId]);
-  const queue = [...claim.restsOnClaimIds];
+  const seen = new Set<string>(selfId ? [selfId] : []);
+  const queue = [...startIds];
   while (queue.length) {
     const id = queue.shift()!;
     if (seen.has(id) || !claims.has(id)) continue;
@@ -236,8 +258,7 @@ export function nextStep(project: Project, a: Assessment, claimId: string): Next
       ? { text: `Under it: add a claim under “${claimName(c)}”.`, claimId: open }
       : { text: `Under it: find a source for “${claimName(c)}”.`, claimId: open };
   }
-
-  return { text: 'Remove the loop in what it rests on.', claimId };
+  return null;
 }
 
 /** Ends a sentence with one full stop, even after "n.d.". */

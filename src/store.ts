@@ -10,6 +10,10 @@ export const STORAGE_KEY = 'asterism.project.v1';
 const DRAFT_KEY = 'asterism.draft.v1';
 
 export function loadProject(): Project {
+  // A tour was left halfway: put back the thesis from before it.
+  // (App clears the snapshot once it has loaded.)
+  const interrupted = peekTourSnapshot();
+  if (interrupted) return interrupted;
   try {
     const raw = localStorage.getItem(STORAGE_KEY);
     if (raw) return normalizeProject(JSON.parse(raw));
@@ -89,4 +93,55 @@ export async function readProjectFile(file: File): Promise<Project> {
     throw new Error('This file is not valid JSON, so it cannot be an Asterism thesis.');
   }
   return normalizeProject(parsed);
+}
+
+/* ------------------------------------------------------------------- tour */
+
+const TOUR_KEY = 'asterism.tour.v1';
+const TOUR_SNAPSHOT_KEY = 'asterism.tour.snapshot.v1';
+
+export function tourSeen(): boolean {
+  try {
+    return localStorage.getItem(TOUR_KEY) === 'seen';
+  } catch {
+    return true; // storage blocked: never nag
+  }
+}
+
+export function markTourSeen(): void {
+  try {
+    localStorage.setItem(TOUR_KEY, 'seen');
+  } catch {
+    /* ignore */
+  }
+}
+
+/**
+ * The thesis that was open when the tour started. The tour runs on a fresh
+ * sample; this is kept so it can be put back even if the tab is closed
+ * halfway through the tour.
+ */
+export function saveTourSnapshot(p: Project): void {
+  try {
+    localStorage.setItem(TOUR_SNAPSHOT_KEY, JSON.stringify(p));
+  } catch {
+    /* ignore */
+  }
+}
+
+export function peekTourSnapshot(): Project | null {
+  try {
+    const raw = localStorage.getItem(TOUR_SNAPSHOT_KEY);
+    return raw ? normalizeProject(JSON.parse(raw)) : null;
+  } catch {
+    return null;
+  }
+}
+
+export function clearTourSnapshot(): void {
+  try {
+    localStorage.removeItem(TOUR_SNAPSHOT_KEY);
+  } catch {
+    /* ignore */
+  }
 }

@@ -1,18 +1,25 @@
 /*
  * The Step 1 acceptance test from the spec, driven through the real app.
+ * Kept passing through Step 2 (file actions now live in the menu).
  * Screenshots go to test-results/shots/ for a look at each view.
  */
 import { expect, test } from '@playwright/test';
 
-const shot = (name: string) => ({ path: `test-results/shots/${name}.png`, fullPage: true });
+const shot = (name: string) => ({ path: `test-results/shots/step1-${name}.png`, fullPage: true });
 
-test('Step 1 acceptance', async ({ page }) => {
+test('Step 1 acceptance (still passing in Step 2)', async ({ page }) => {
   page.on('dialog', (d) => d.accept());
   await page.goto('/');
   await page.evaluate(() => localStorage.clear());
   await page.reload();
+  // A first visit starts the tour; Step 1 checks run without it.
+  await page.getByRole('button', { name: 'Skip tour' }).click();
 
   const count = page.getByTestId('count-top');
+  const menu = async (item: string) => {
+    await page.getByRole('button', { name: 'Menu' }).click();
+    await page.getByRole('menuitem', { name: item }).click();
+  };
   const tab = (name: string) => page.getByRole('navigation', { name: 'Views' }).getByRole('button', { name, exact: true });
 
   await test.step('1. the sample thesis loads with 0 holds · 11 thin · 2 open', async () => {
@@ -74,12 +81,12 @@ test('Step 1 acceptance', async ({ page }) => {
   await test.step('5. export as .json, clear, import: everything comes back', async () => {
     const before = await page.evaluate(() => localStorage.getItem('asterism.project.v1'));
     const dl = page.waitForEvent('download');
-    await page.getByRole('button', { name: 'Save a copy (.json)' }).click();
+    await menu('Save a copy (.json)');
     const file = await (await dl).path();
     expect((await dl).suggestedFilename()).toMatch(/^asterism-.*\.json$/);
 
-    await page.getByRole('button', { name: 'New thesis' }).click();
-    await page.getByRole('button', { name: 'Save', exact: true }).click(); // leave the title empty
+    await menu('New thesis');
+    await page.getByRole('dialog').getByRole('button', { name: 'Save', exact: true }).click(); // leave the title empty
     await expect(count).toHaveText('0 holds · 0 thin · 0 open');
 
     await page.getByTestId('open-file').setInputFiles(file);

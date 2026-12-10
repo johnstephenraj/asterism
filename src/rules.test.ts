@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { type Claim, type Project, type Source, newId, normalizeProject } from './model';
-import { assess, countLine, nextStep } from './rules';
+import { assess, countLine, nextStep, thesisNextStep } from './rules';
 import { sampleProject } from './sample';
 
 const src = (id: string, readingLevel: Source['readingLevel'] = 'NOT_READ'): Source => ({
@@ -10,7 +10,7 @@ const cl = (id: string, type: Claim['type'], sourceIds: string[] = [], restsOnCl
   id, thesisId: 't', text: id, label: '', type, sourceIds, restsOnClaimIds,
 });
 const proj = (claims: Claim[], sources: Source[]): Project => ({
-  version: 1, thesis: { id: 't', title: 'T', createdAt: '' }, claims, sources,
+  version: 1, thesis: { id: 't', title: 'T', createdAt: '' }, claims, sources, starPositions: {},
 });
 const setLevel = (p: Project, id: string, level: Source['readingLevel']): Project => ({
   ...p, sources: p.sources.map((s) => (s.id === id ? { ...s, readingLevel: level } : s)),
@@ -98,5 +98,32 @@ describe('save and open', () => {
   });
   it('rejects a file that is not a thesis', () => {
     expect(() => normalizeProject({ hello: 1 })).toThrow();
+  });
+});
+
+describe('Step 2: star positions and the thesis card', () => {
+  it('a Step 1 file with no positions still opens, with every star in its usual place', () => {
+    const p = sampleProject();
+    const { starPositions: _drop, ...step1 } = p;
+    expect(normalizeProject(JSON.parse(JSON.stringify(step1))).starPositions).toEqual({});
+  });
+  it('positions survive save and open; positions for missing claims or bad numbers are dropped', () => {
+    const p = { ...sampleProject(), starPositions: { 'c-old': { x: 120.5, y: 880 } } };
+    const raw = JSON.parse(JSON.stringify(p));
+    raw.starPositions['c-gone'] = { x: 1, y: 2 };
+    raw.starPositions['c-fab'] = { x: 'left', y: 2 };
+    expect(normalizeProject(raw).starPositions).toEqual({ 'c-old': { x: 120.5, y: 880 } });
+  });
+  it('moving a star never changes a state', () => {
+    const p = sampleProject();
+    const moved = { ...p, starPositions: { 'c-5518': { x: 0, y: 0 }, 'c-fab': { x: 999, y: 3 } } };
+    expect(assess(moved)).toEqual(assess(p));
+  });
+  it('the thesis card uses the same next-step logic', () => {
+    const p = sampleProject();
+    expect(thesisNextStep(p, assess(p)).text).toMatch(/^Under it: read /);
+    expect(thesisNextStep(proj([], []), assess(proj([], []))).text).toBe('Add the first claim your thesis rests on.');
+    const holds = proj([cl('a', 'STATED', ['s'])], [src('s', 'READ')]);
+    expect(thesisNextStep(holds, assess(holds)).text).toBe('Nothing needed: the thesis holds.');
   });
 });

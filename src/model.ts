@@ -52,11 +52,23 @@ export interface Source {
   savedPassages: SavedPassage[];
 }
 
+/** Where a star sits in the sky, in sky coordinates (the thesis is at 500, 500). */
+export interface StarPosition {
+  x: number;
+  y: number;
+}
+
 export interface Project {
   version: 1;
   thesis: Thesis;
   claims: Claim[];
   sources: Source[];
+  /**
+   * Stars the writer dragged somewhere else. Position only: it never changes
+   * a state, what a claim rests on, or its sources. Claims not listed here
+   * sit where the automatic layout puts them.
+   */
+  starPositions: Record<string, StarPosition>;
 }
 
 export const TYPE_INFO: Record<ClaimType, { name: string; gloss: string }> = {
@@ -99,6 +111,7 @@ export function emptyProject(title = ''): Project {
     thesis: { id: newId('t'), title, createdAt: new Date().toISOString() },
     claims: [],
     sources: [],
+    starPositions: {},
   };
 }
 
@@ -209,7 +222,19 @@ export function normalizeProject(raw: unknown): Project {
   }
   breakCycles(claims);
 
-  return { version: 1, thesis, claims, sources };
+  // Positions: only for claims that exist, and only real numbers. Files from
+  // Step 1 have none, and load with every star in its automatic place.
+  const starPositions: Record<string, StarPosition> = {};
+  if (isObject(raw.starPositions)) {
+    for (const [id, p] of Object.entries(raw.starPositions)) {
+      if (!claimIds.has(id) || !isObject(p)) continue;
+      const x = Number(p.x);
+      const y = Number(p.y);
+      if (Number.isFinite(x) && Number.isFinite(y)) starPositions[id] = { x, y };
+    }
+  }
+
+  return { version: 1, thesis, claims, sources, starPositions };
 }
 
 /** Drops any "rests on" link that would make a claim rest on itself. First come, first kept. */

@@ -303,3 +303,41 @@ export function SourceForm({
     </Modal>
   );
 }
+
+/* ----------------------------------------------------------------- thesis */
+
+export function ThesisForm({
+  title,
+  onSave,
+  onClose,
+}: {
+  title: string;
+  onSave: (title: string) => void;
+  onClose: () => void;
+}) {
+  const [value, setValue] = useState(title);
+  return (
+    <Modal title="Your thesis" onClose={onClose}>
+      <form
+        className="form"
+        onSubmit={(e) => {
+          e.preventDefault();
+          onSave(value.trim());
+        }}
+      >
+        <label>
+          <span>The thesis, in one sentence a reader could disagree with</span>
+          <textarea rows={3} value={value} onChange={(e) => setValue(e.target.value)} />
+        </label>
+        <div className="form-actions">
+          <button type="button" className="btn" onClick={onClose}>
+            Cancel
+          </button>
+          <button type="submit" className="btn pri">
+            Save
+          </button>
+        </div>
+      </form>
+    </Modal>
+  );
+}

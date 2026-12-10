@@ -10,8 +10,8 @@
  *  - tap a star to open it, tap empty sky to close the card
  *  - drag a star to move it. Moving a star changes its position only.
  */
-import { type KeyboardEvent, type PointerEvent, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
-import { type ClaimState, type Project, type StarPosition, claimName, clip } from '../model';
+import { type KeyboardEvent, type PointerEvent, type ReactNode, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { type ClaimState, type Project, type StarPosition, STATE_PLAIN, claimName, clip } from '../model';
 import { type Assessment } from '../rules';
 
 type View = { x: number; y: number; k: number }; // screen = world * k + (x, y)
@@ -21,9 +21,12 @@ const MIN_K = 0.12;
 const MAX_K = 5;
 const clampK = (k: number) => Math.min(MAX_K, Math.max(MIN_K, k));
 
-/** Room taken at the top by the floating bar and search box. */
+/** Room taken at the top by the floating pills and search box. */
 export function topInset(w: number): number {
-  return w < 720 ? 150 : 122;
+  if (w < 400) return 148; // search + menu, count, then tabs
+  if (w < 720) return 112; // search + menu, then count + tabs
+  if (w < 1100) return 120; // count + tabs, then search
+  return 72; // one row
 }
 
 export function defaultView(w: number, h: number): View {
@@ -128,12 +131,14 @@ export interface SkyMapProps {
   bottomInset: number;
   /** Extra height covered at the top (the tour bubble, the preview banner). */
   topExtra: number;
+  /** Floats at the bottom-left, rising with the controls above a card on phones. */
+  bottomLeft?: ReactNode;
   onSelect: (id: string | null) => void;
   onMoveStar: (id: string, p: StarPosition) => void;
 }
 
 export function SkyMap(props: SkyMapProps) {
-  const { project, a, selectedId, previewChanged, highlight, flyTo, resetNonce, bottomInset, topExtra, onSelect, onMoveStar } = props;
+  const { project, a, selectedId, previewChanged, highlight, flyTo, resetNonce, bottomInset, topExtra, bottomLeft, onSelect, onMoveStar } = props;
   const wrapRef = useRef<HTMLDivElement>(null);
   const svgRef = useRef<SVGSVGElement>(null);
   const [size, setSize] = useState({ w: 0, h: 0 });
@@ -587,6 +592,15 @@ export function SkyMap(props: SkyMapProps) {
                 </g>
               );
             })}
+            {/* the tour's pointer: a gold arrow over the star to tap */}
+            {highlight && highlight !== 'thesis' && worldPos(highlight) && (() => {
+              const s = toScreen(worldPos(highlight)!);
+              return (
+                <g className="tour-arrow" transform={`translate(${s.x} ${s.y - 34})`} data-testid="tour-arrow" aria-hidden="true">
+                  <path d="M0 0 L-9 -13 L-3 -13 L-3 -30 L3 -30 L3 -13 L9 -13 Z" />
+                </g>
+              );
+            })()}
           </>
         )}
       </svg>
@@ -594,15 +608,17 @@ export function SkyMap(props: SkyMapProps) {
       {hovered && hoverPos && !drag && (
         <div className="tooltip" style={{ left: hoverPos.x, top: hoverPos.y }} role="tooltip">
           <span>{clip(hovered.text.split('\n')[0], 90)}</span>
-          <b className={`tt-${a.byId[hovered.id].state.toLowerCase()}`}>{a.byId[hovered.id].state}</b>
+          <b className={`tt-${a.byId[hovered.id].state.toLowerCase()}`}>
+            {STATE_PLAIN[a.byId[hovered.id].state]} · {a.byId[hovered.id].state}
+          </b>
         </div>
       )}
 
-      <ul className="legend" aria-label="Key" style={{ bottom: controlsBottom }}>
-        <li><i className="lg lg-holds" /> Holds</li>
-        <li><i className="lg lg-thin" /> Thin</li>
-        <li><i className="lg lg-open" /> Open</li>
-      </ul>
+      {bottomLeft && (
+        <div className="map-left" style={{ bottom: controlsBottom }}>
+          {bottomLeft}
+        </div>
+      )}
 
       <div className="map-controls" style={{ bottom: controlsBottom }}>
         <div className="zoom-pair">

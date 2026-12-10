@@ -6,7 +6,7 @@ export type TourStep = 'thesis' | 'click' | 'read' | 'done';
 
 const STEPS: Record<Exclude<TourStep, 'done'>, { n: number; text: string }> = {
   thesis: { n: 1, text: 'This is your thesis. It’s OPEN because claims under it are open.' },
-  click: { n: 2, text: 'Click this blue star — that’s a THIN claim.' },
+  click: { n: 2, text: 'Tap the glowing blue star.' },
   read: { n: 3, text: 'Try marking its source as Read — watch it turn gold.' },
 };
 
@@ -56,6 +56,9 @@ export function TourBubble({
     <div className="tour" role="dialog" aria-label="Tour" data-testid="tour" data-step={step}>
       <p className="tour-n">{s.n} of 3</p>
       <p className="tour-text">{s.text}</p>
+      {step === 'click' && (
+        <p className="tour-sub">It has a gold arrow over it. Blue means THIN: it is backed, but by something not read yet.</p>
+      )}
       {ownThesisAside && step === 'thesis' && (
         <p className="tour-sub">The tour uses the sample thesis. Yours comes back when it ends.</p>
       )}

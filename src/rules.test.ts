@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { type Claim, type Project, type Source, newId, normalizeProject } from './model';
+import { type Claim, type Project, type Source, STATE_PLAIN, newId, normalizeProject } from './model';
 import { assess, countLine, nextStep, thesisNextStep } from './rules';
 import { sampleProject } from './sample';
 
@@ -125,5 +125,18 @@ describe('Step 2: star positions and the thesis card', () => {
     expect(thesisNextStep(proj([], []), assess(proj([], []))).text).toBe('Add the first claim your thesis rests on.');
     const holds = proj([cl('a', 'STATED', ['s'])], [src('s', 'READ')]);
     expect(thesisNextStep(holds, assess(holds)).text).toBe('Nothing needed: the thesis holds.');
+  });
+});
+
+describe('Step 2.1: plain words', () => {
+  it('each state leads with the same plain words, every time', () => {
+    expect(STATE_PLAIN).toEqual({
+      HOLDS: 'You can stand behind this',
+      THIN: 'Needs reading',
+      OPEN: 'Nothing behind this yet',
+    });
+    const a = assess(sampleProject());
+    expect(STATE_PLAIN[a.byId['c-5518'].state]).toBe('Needs reading');
+    expect(STATE_PLAIN[a.byId['c-record'].state]).toBe('Nothing behind this yet');
   });
 });

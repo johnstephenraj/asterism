@@ -92,6 +92,13 @@ export const STATE_INFO: Record<ClaimState, { name: string; gloss: string }> = {
   OPEN: { name: 'Open', gloss: 'Nothing behind it yet.' },
 };
 
+/** What each state means for the writer, in plain words. The card leads with these. */
+export const STATE_PLAIN: Record<ClaimState, string> = {
+  HOLDS: 'You can stand behind this',
+  THIN: 'Needs reading',
+  OPEN: 'Nothing behind this yet',
+};
+
 /** Part read and read count as read. Abstract counts as not read. */
 export function countsAsRead(level: ReadingLevel): boolean {
   return level === 'PART_READ' || level === 'READ';

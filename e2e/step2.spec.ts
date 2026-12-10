@@ -47,6 +47,7 @@ test('1. open the sample, click a blue star: its card shows claim, type, state, 
   // Another star switches the card; the thesis star opens the thesis card.
   await page.getByTestId('star-c-323').locator('.hit').click();
   await expect(card.getByRole('heading', { level: 2 })).toHaveText('32.3% of 300 in psychology');
+  await page.keyboard.press('Escape'); // since Step 2.1 the taller card can cover the thesis
   await page.getByTestId('thesis-star').locator('.hit').click();
   const thesis = page.getByTestId('thesis-card');
   await expect(thesis).toContainText(START);
@@ -198,7 +199,7 @@ test('6. the 60-second tour guides a click and a Read, then undoes back to 0 · 
   await tour.getByRole('button', { name: 'Next' }).click();
 
   await expect(tour).toHaveAttribute('data-step', 'click');
-  await expect(tour).toContainText('Click this blue star — that’s a THIN claim.');
+  await expect(tour).toContainText('Tap the glowing blue star'); // reworded in Step 2.1
   const target = page.locator('[data-tour-target]');
   await expect(target).toHaveAttribute('data-state', 'THIN');
   await page.screenshot(shot('6-tour-2'));

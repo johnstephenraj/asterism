@@ -10,6 +10,7 @@ import {
   LEVEL_INFO,
   READING_LEVELS,
   STATE_INFO,
+  STATE_PLAIN,
   TYPE_INFO,
   claimName,
   countsAsRead,
@@ -43,7 +44,9 @@ export function BottomSheet({
   children: ReactNode;
 }) {
   const vh = useViewportHeight();
-  const peekH = Math.min(440, Math.round(vh * 0.5));
+  // Tall enough that a preview's Keep / Cancel show without dragging the card up.
+  // (The preview box also scrolls itself into view inside the card.)
+  const peekH = Math.min(520, Math.max(400, Math.round(vh * 0.55)));
   const fullH = Math.max(peekH, vh - 72);
   const [snap, setSnap] = useState<'peek' | 'full'>('peek');
   const [dragH, setDragH] = useState<number | null>(null);
@@ -192,12 +195,14 @@ export function ClaimCard({
 
   return (
     <article className="card" data-testid="claim-card" data-claim={claim.id}>
-      <p className="kicker" title={TYPE_INFO[claim.type].gloss}>
-        <span className="type-tag" data-testid="card-type">{claim.type}</span> claim
+      <p className={`card-lead lead-${real.state.toLowerCase()}`} data-testid="card-lead">
+        {STATE_PLAIN[real.state]}
       </p>
-      <h2 className="card-title">{claimName(claim)}</h2>
       <div className="card-state" data-testid="card-state">
         <StateBadge state={real.state} />
+        <span className="type-tag" data-testid="card-type" title={TYPE_INFO[claim.type].gloss}>
+          {claim.type}
+        </span>
         {pv && pv.state !== real.state && (
           <>
             <span aria-hidden="true">→</span>
@@ -205,9 +210,10 @@ export function ClaimCard({
             <span className="fine">in the preview</span>
           </>
         )}
-        {!pv && <span className="fine">{STATE_INFO[real.state].gloss}</span>}
       </div>
+      <h2 className="card-title">{claimName(claim)}</h2>
       {claim.label.trim() && <p className="card-text">{claim.text}</p>}
+      {!pv && <p className="fine card-gloss">{STATE_INFO[real.state].gloss}</p>}
 
       <div className="next-box" data-testid="card-next">
         <span className="kicker">Next step</span>
@@ -301,8 +307,12 @@ function PreviewBox({
   onCancel: () => void;
 }) {
   const s = project.sources.find((x) => x.id === preview.sourceId);
+  const ref = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    ref.current?.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
+  }, [preview.sourceId]);
   return (
-    <div className="preview-box" role="status" data-testid="preview-box">
+    <div className="preview-box" role="status" data-testid="preview-box" ref={ref}>
       <p className="preview-flag">Preview — not saved yet</p>
       <p>
         If you read <b>{s ? sourceName(s) : 'this source'}</b>:
@@ -340,12 +350,15 @@ export function ThesisCard({
   const claims = new Map(project.claims.map((c) => [c.id, c]));
   return (
     <article className="card" data-testid="thesis-card">
-      <p className="kicker">Thesis</p>
-      <h2 className="card-title thesis-sentence">{project.thesis.title || 'No thesis sentence yet.'}</h2>
+      <p className={`card-lead lead-${a.thesis.state.toLowerCase()}`} data-testid="card-lead">
+        {a.thesis.state === 'OPEN' && project.claims.length ? 'Something under it is still open' : STATE_PLAIN[a.thesis.state]}
+      </p>
       <div className="card-state">
         <StateBadge state={a.thesis.state} />
+        <span className="type-tag">THESIS</span>
         <span className="fine card-count">{countLine(a.counts)}</span>
       </div>
+      <h2 className="card-title thesis-sentence">{project.thesis.title || 'No thesis sentence yet.'}</h2>
       {a.thesis.state === 'OPEN' && project.claims.length > 0 && (
         <p className="fine">The thesis is open while any claim directly under it is open.</p>
       )}

@@ -31,11 +31,11 @@ import { Sources } from './views/Sources';
 import { type TourStep, TourBubble } from './views/Tour';
 
 type View = 'sky' | 'ledger' | 'sources' | 'draft';
-const VIEWS: { id: View; name: string }[] = [
-  { id: 'sky', name: 'Sky' },
-  { id: 'ledger', name: 'Ledger' },
-  { id: 'sources', name: 'Sources' },
-  { id: 'draft', name: 'Draft check' },
+const VIEWS: { id: View; name: string; short: string }[] = [
+  { id: 'sky', name: 'Sky', short: 'Sky' },
+  { id: 'ledger', name: 'Ledger', short: 'Ledger' },
+  { id: 'sources', name: 'Sources', short: 'Sources' },
+  { id: 'draft', name: 'Draft check', short: 'Draft' },
 ];
 
 type Editing = { kind: 'claim'; id?: string } | { kind: 'source'; id?: string } | { kind: 'thesis' } | null;
@@ -179,6 +179,17 @@ export default function App() {
     const fresh = sampleProject();
     const target = tourTarget(fresh);
     if (!target) return;
+    if (tour) {
+      // Already touring: start again from step 1. The thesis put aside at the
+      // start stays put aside, and still comes back at the end.
+      setProject(fresh);
+      setSelected(null);
+      setPreview(null);
+      setMenuOpen(false);
+      setResetNonce((n) => n + 1);
+      setTour({ ...tour, ...target, step: 'thesis' });
+      return;
+    }
     tourSnapshot.current = project;
     saveTourSnapshot(project);
     markTourSeen();
@@ -305,7 +316,7 @@ export default function App() {
   const selectedClaim = project.claims.find((c) => c.id === selected);
 
   return (
-    <div className={`app ${sky ? 'on-sky' : 'on-page'}`}>
+    <div className={`app ${sky ? 'on-sky' : 'on-page'}${pa ? ' is-previewing' : ''}`}>
       <header className="bar">
         <div className="brand" aria-label="Asterism">
           <svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true">
@@ -324,8 +335,16 @@ export default function App() {
         </p>
         <nav className="tabs" aria-label="Views">
           {VIEWS.map((v) => (
-            <button key={v.id} type="button" className={view === v.id ? 'on' : ''} aria-current={view === v.id ? 'page' : undefined} onClick={() => goTo(v.id)}>
-              {v.name}
+            <button
+              key={v.id}
+              type="button"
+              className={view === v.id ? 'on' : ''}
+              aria-label={v.name}
+              aria-current={view === v.id ? 'page' : undefined}
+              onClick={() => goTo(v.id)}
+            >
+              <span className="t-long">{v.name}</span>
+              <span className="t-short">{v.short}</span>
             </button>
           ))}
         </nav>
@@ -394,7 +413,17 @@ export default function App() {
             flyTo={flyTo}
             resetNonce={resetNonce}
             bottomInset={sheetH}
-            topExtra={(tour ? 210 : 0) + (pa ? 56 : 0)}
+            topExtra={(tour ? 210 : 0) + (pa ? (window.innerWidth < 720 ? 120 : 56) : 0)}
+            bottomLeft={
+              (
+                <button type="button" className="tour-pill" onClick={startTour} data-testid="tour-pill">
+                  <svg viewBox="0 0 24 24" width="14" height="14" aria-hidden="true">
+                    <path d="M12 2.5 13.3 10.7 21.5 12 13.3 13.3 12 21.5 10.7 13.3 2.5 12 10.7 10.7Z" fill="currentColor" />
+                  </svg>
+                  Take the tour
+                </button>
+              )
+            }
             onSelect={select}
             onMoveStar={moveStar}
           />
@@ -403,18 +432,13 @@ export default function App() {
           </p>
 
           <div className="float-top">
-            <h1 className="thesis-h1">
-              <button type="button" onClick={() => openAndFly('thesis')} title="Open the thesis">
-                {project.thesis.title || 'No thesis sentence yet'}
-              </button>
-            </h1>
+            {/* The thesis star carries the thesis on the Sky; the heading stays for screen readers. */}
+            <h1 className="sr">{project.thesis.title || 'No thesis sentence yet'}</h1>
             <SkySearch project={project} a={a} onPickClaim={openAndFly} onPickSource={pickSource} />
             {pa && (
               <div className="preview-banner" role="status" data-testid="preview-banner">
+                {/* The count pill above already shows real → preview. */}
                 <b>Preview — not saved yet</b>
-                <span>
-                  {realCount} → {countLine(pa.counts)}
-                </span>
                 <button type="button" className="btn small" onClick={() => setPreview(null)}>
                   Cancel preview
                 </button>

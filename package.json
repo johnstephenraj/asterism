@@ -2,7 +2,7 @@
   "name": "asterism",
   "private": true,
   "version": "0.1.0",
-  "description": "Asterism Step 1: shows which thesis claims rest on something actually read. No AI, no backend, localStorage only.",
+  "description": "Asterism: shows which thesis claims rest on something actually read, as stars on an interactive sky. No AI, no backend, localStorage only.",
   "type": "module",
   "scripts": {
     "dev": "vite",

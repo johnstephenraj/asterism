@@ -28,20 +28,21 @@ export function Sources({
   }, [focus]);
 
   return (
-    <section aria-label="Sources" className="sources">
+    <section aria-label="Proof" className="sources">
       <div className="view-head">
         <div>
-          <h2>Sources</h2>
+          <h2>Proof</h2>
           <p className="fine">
-            Mark each one honestly. Abstract counts as not read; part read means you read the part you cite.
+            Everything your points rest on. Mark each one honestly: an abstract counts as not read; part read means you read
+            the part you rely on.
           </p>
         </div>
         <button type="button" className="btn pri" onClick={onAdd}>
-          + Add a source
+          + Add proof
         </button>
       </div>
 
-      {project.sources.length === 0 && <p className="empty">No sources yet.</p>}
+      {project.sources.length === 0 && <p className="empty">No proof yet.</p>}
 
       <ul className="source-list">
         {project.sources.map((s) => {
@@ -83,12 +84,12 @@ export function Sources({
                 )}
                 <p className="fine backs">
                   {backs.length
-                    ? `Stands behind: ${backs.map(claimName).join('; ')}.`
-                    : 'No claim rests on it yet.'}
+                    ? `Backs up: ${backs.map(claimName).join('; ')}.`
+                    : 'No point rests on it yet.'}
                   {wait.length > 0 && (
                     <b className="waiting">
                       {' '}
-                      {wait.length === 1 ? '1 claim is' : `${wait.length} claims are`} thin because it is not read
+                      {wait.length === 1 ? '1 point needs' : `${wait.length} points need`} it read
                       {wait.length <= 3 ? `: ${wait.map((id) => claimName(claims.get(id)!)).join('; ')}` : ''}.
                     </b>
                   )}

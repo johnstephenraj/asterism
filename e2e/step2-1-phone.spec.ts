@@ -3,14 +3,12 @@
  * plain-words card, and Keep / Cancel visible in the peek.
  */
 import { expect, test } from '@playwright/test';
+import { freshSample } from './helpers';
 
 test('2.1 on a phone: pill, quiet top, plain words, Keep / Cancel in the peek', async ({ page }) => {
-  await page.goto('/');
-  await page.evaluate(() => localStorage.clear());
-  await page.reload();
+  await freshSample(page, { tap: true });
   const vp = page.viewportSize()!;
   await expect(page.getByTestId('tour-pill')).toBeVisible();
-  await page.getByRole('button', { name: 'Skip tour' }).tap();
   await page.screenshot({ path: 'test-results/shots/step2-1-phone-home.png' });
 
   // Top: search and menu, then the count pill and the views, none overlapping.
@@ -24,11 +22,11 @@ test('2.1 on a phone: pill, quiet top, plain words, Keep / Cancel in the peek', 
       expect(overlap, `top items ${i} and ${j} overlap`).toBe(false);
     }
   for (const b of boxes) expect(b.x + b.width).toBeLessThanOrEqual(vp.width);
-  await expect(page.getByRole('button', { name: 'Draft check' })).toBeVisible(); // short label, full name kept
+  await expect(page.getByRole('button', { name: 'Writing' })).toBeVisible(); // Draft check, renamed in Step 3
 
   const star = page.getByTestId('star-c-5518');
   await star.locator('.hit').tap();
-  await expect(page.getByTestId('card-lead')).toHaveText('Needs reading');
+  await expect(page.getByTestId('card-lead')).toHaveText('Needs proof'); // Step 3 wording
   await expect(page.getByTestId('card-state')).toContainText('THIN');
   await page.screenshot({ path: 'test-results/shots/step2-1-phone-card.png' });
 

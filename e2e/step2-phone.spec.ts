@@ -4,12 +4,10 @@
  * touch pan and pinch zoom, sent as real touch events.
  */
 import { expect, test } from '@playwright/test';
+import { freshSample } from './helpers';
 
 test('7. on a phone, tap a star: a bottom panel opens and the reading buttons work', async ({ page }) => {
-  await page.goto('/');
-  await page.evaluate(() => localStorage.clear());
-  await page.reload();
-  await page.getByRole('button', { name: 'Skip tour' }).tap();
+  await freshSample(page, { tap: true });
 
   const vp = page.viewportSize()!;
   const count = page.getByTestId('count-top');
@@ -37,10 +35,7 @@ test('7. on a phone, tap a star: a bottom panel opens and the reading buttons wo
 });
 
 test('7b. on a phone, drag empty sky to pan and pinch to zoom', async ({ page }) => {
-  await page.goto('/');
-  await page.evaluate(() => localStorage.clear());
-  await page.reload();
-  await page.getByRole('button', { name: 'Skip tour' }).tap();
+  await freshSample(page, { tap: true });
   const svg = page.locator('svg.map-svg');
   const view = async () => (await svg.getAttribute('data-view'))!.split(',').map(Number);
   const [k0, x0, y0] = await view();
@@ -49,9 +44,18 @@ test('7b. on a phone, drag empty sky to pan and pinch to zoom', async ({ page })
   const touch = (type: 'touchStart' | 'touchMove' | 'touchEnd', points: { x: number; y: number }[]) =>
     cdp.send('Input.dispatchTouchEvent', { type, touchPoints: points.map((p, id) => ({ ...p, id })) });
 
-  // One finger on empty sky, near the bottom-left corner: pan.
-  await touch('touchStart', [{ x: 40, y: 760 }]);
-  for (let i = 1; i <= 8; i++) await touch('touchMove', [{ x: 40 + i * 15, y: 760 - i * 10 }]);
+  // Find empty sky away from stars and the floating controls, then pan.
+  const start = await page.evaluate(() => {
+    const avoid = [...document.querySelectorAll('.star .hit, .thesis .hit, .idea-label, .label, .count-pill, .search, .tabs, .menu-btn, .left-stack, .map-centre, .map-controls')]
+      .map((e) => e.getBoundingClientRect()).filter((r) => r.width > 0);
+    for (let y = 0.25; y < 0.75; y += 0.04) for (let x = 0.08; x < 0.92; x += 0.04) {
+      const p = { x: Math.round(innerWidth * x), y: Math.round(innerHeight * y) };
+      if (avoid.every((r) => p.x < r.left - 36 || p.x > r.right + 36 || p.y < r.top - 36 || p.y > r.bottom + 36)) return p;
+    }
+    throw new Error('no empty sky for pan');
+  });
+  await touch('touchStart', [start]);
+  for (let i = 1; i <= 8; i++) await touch('touchMove', [{ x: start.x + i * 15, y: start.y - i * 10 }]);
   await touch('touchEnd', []);
   await page.waitForTimeout(800);
   const [, x1, y1] = await view();

@@ -60,7 +60,8 @@ export function storeDraft(text: string): void {
 
 /* ------------------------------------------------------------------ files */
 
-export function fileName(p: Project): string {
+/** "asterism-we-should-launch-in-march-2026-12-11", without an extension. */
+export function fileBase(p: Project): string {
   const slug = p.thesis.title
     .toLowerCase()
     .replace(/[^a-z0-9]+/g, '-')
@@ -69,15 +70,23 @@ export function fileName(p: Project): string {
     .slice(0, 6)
     .join('-');
   const day = new Date().toISOString().slice(0, 10);
-  return `asterism-${slug || 'thesis'}-${day}.json`;
+  return `asterism-${slug || 'sky'}-${day}`;
+}
+
+export function fileName(p: Project): string {
+  return `${fileBase(p)}.json`;
 }
 
 export function downloadProject(p: Project): void {
-  const blob = new Blob([JSON.stringify(p, null, 2)], { type: 'application/json' });
+  downloadText(JSON.stringify(p, null, 2), fileName(p), 'application/json');
+}
+
+export function downloadText(text: string, name: string, type: string): void {
+  const blob = new Blob([text], { type });
   const url = URL.createObjectURL(blob);
   const a = document.createElement('a');
   a.href = url;
-  a.download = fileName(p);
+  a.download = name;
   document.body.appendChild(a);
   a.click();
   a.remove();
@@ -93,6 +102,72 @@ export async function readProjectFile(file: File): Promise<Project> {
     throw new Error('This file is not valid JSON, so it cannot be an Asterism thesis.');
   }
   return normalizeProject(parsed);
+}
+
+/** Copies text to the clipboard. Returns false if the browser refused. */
+export async function copyText(text: string): Promise<boolean> {
+  try {
+    await navigator.clipboard.writeText(text);
+    return true;
+  } catch {
+    // Older or locked-down browsers: the hidden-textarea way.
+    const ta = document.createElement('textarea');
+    ta.value = text;
+    ta.setAttribute('readonly', '');
+    ta.style.position = 'fixed';
+    ta.style.opacity = '0';
+    document.body.appendChild(ta);
+    ta.select();
+    let ok = false;
+    try {
+      ok = document.execCommand('copy');
+    } catch {
+      ok = false;
+    }
+    ta.remove();
+    return ok;
+  }
+}
+
+/* ------------------------------------------------------ small preferences */
+
+function flag(key: string): string | null {
+  try {
+    return localStorage.getItem(key);
+  } catch {
+    return null;
+  }
+}
+function setFlag(key: string, value: string): void {
+  try {
+    localStorage.setItem(key, value);
+  } catch {
+    /* ignore */
+  }
+}
+
+const WELCOME_KEY = 'asterism.welcome.v1';
+const LEGEND_KEY = 'asterism.legend.v1';
+const CONNECT_HINT_KEY = 'asterism.connect-hint.v1';
+
+/** The "pick your sky" panel was dismissed once: it does not open by itself again. */
+export function welcomeSeen(): boolean {
+  return flag(WELCOME_KEY) === 'seen';
+}
+export function markWelcomeSeen(): void {
+  setFlag(WELCOME_KEY, 'seen');
+}
+export function legendShown(): boolean {
+  return flag(LEGEND_KEY) !== 'hidden';
+}
+export function setLegendShown(shown: boolean): void {
+  setFlag(LEGEND_KEY, shown ? 'shown' : 'hidden');
+}
+export function connectHintSeen(): boolean {
+  return flag(CONNECT_HINT_KEY) === 'seen';
+}
+export function markConnectHintSeen(): void {
+  setFlag(CONNECT_HINT_KEY, 'seen');
 }
 
 /* ------------------------------------------------------------------- tour */

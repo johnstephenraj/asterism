@@ -45,10 +45,10 @@ export function DraftCheck({ project }: { project: Project }) {
   const passages = project.sources.reduce((n, s) => n + s.savedPassages.length, 0);
 
   return (
-    <section aria-label="Draft check" className="draft">
+    <section aria-label="Check my writing" className="draft">
       <div className="view-head">
         <div>
-          <h2>Draft check</h2>
+          <h2>Check my writing</h2>
           <p className="fine">
             Checks your text only against the {passages} passage{passages === 1 ? '' : 's'} saved in Sources and your
             reading record. It does not search the web, and it does not guess whether a person or a machine wrote it.

@@ -5,25 +5,18 @@
  * step2-1-phone.spec.ts.
  */
 import { type Page, expect, test } from '@playwright/test';
+import { START, freshSample } from './helpers';
 
-const START = '0 holds · 11 thin · 2 open';
-
-async function fresh(page: Page) {
-  page.on('dialog', (d) => d.accept());
-  await page.goto('/');
-  await page.evaluate(() => localStorage.clear());
-  await page.reload();
-}
+// Since Step 3 a first visit opens "pick your sky"; closing it leaves the sample.
+const fresh = (page: Page) => freshSample(page);
 
 test('1. the sample opens at 0 · 11 · 2, with a “Take the tour” pill on the Sky, no menu needed', async ({ page }) => {
   await fresh(page);
   await expect(page.getByTestId('count-top')).toHaveText(START);
   const pill = page.getByTestId('tour-pill');
-  await expect(pill).toBeVisible(); // on first load, while the tour runs
-  await expect(pill).toHaveText('Take the tour');
   await expect(page.getByRole('menu')).toBeHidden();
-  await page.getByRole('button', { name: 'Skip tour' }).click();
-  await expect(pill).toBeVisible(); // and on the home Sky afterwards
+  await expect(pill).toBeVisible();
+  await expect(pill).toHaveText('Take the tour');
   await expect(pill).toBeInViewport({ ratio: 1 });
   await page.screenshot({ path: 'test-results/shots/step2-1-1-home.png' });
 });
@@ -31,12 +24,14 @@ test('1. the sample opens at 0 · 11 · 2, with a “Take the tour” pill on th
 test('2. the tour from the pill: step 1, “Tap the glowing blue star”, step 3, Undo back to 0 · 11 · 2', async ({ page }) => {
   await fresh(page);
   const tour = page.getByTestId('tour');
-  await tour.getByRole('button', { name: 'Skip tour' }).click();
   await expect(tour).toBeHidden();
 
+  // Five steps since Step 3: the big idea, colour, tap, Read, what's missing.
   await page.getByTestId('tour-pill').click();
-  await expect(tour).toHaveAttribute('data-step', 'thesis');
-  await expect(tour).toContainText('This is your thesis. It’s OPEN because claims under it are open.');
+  await expect(tour).toHaveAttribute('data-step', 'idea');
+  await expect(tour).toContainText('Your big idea sits in the middle.');
+  await tour.getByRole('button', { name: 'Next' }).click();
+  await expect(tour).toHaveAttribute('data-step', 'colour');
   await tour.getByRole('button', { name: 'Next' }).click();
 
   await expect(tour).toHaveAttribute('data-step', 'click');
@@ -59,9 +54,9 @@ test('2. the tour from the pill: step 1, “Tap the glowing blue star”, step 3
   await target.locator('.hit').click();
 
   await expect(tour).toHaveAttribute('data-step', 'read');
-  await expect(tour).toContainText('Try marking its source as Read — watch it turn gold.');
+  await expect(tour).toContainText('Mark proof you read — watch it turn gold.');
   await page.locator('.levels .tour-target').click();
-  await expect(tour).toHaveAttribute('data-step', 'done');
+  await expect(tour).toHaveAttribute('data-step', 'missing');
   await expect(page.getByTestId('count-top')).toHaveText('1 holds · 10 thin · 2 open');
   await tour.getByRole('button', { name: 'Undo tour changes' }).click();
   await expect(page.getByTestId('count-top')).toHaveText(START);
@@ -69,7 +64,6 @@ test('2. the tour from the pill: step 1, “Tap the glowing blue star”, step 3
 
 test('3. a quiet top: count in one small pill, search at the top, zoom / Centre bottom-right, the Sky first', async ({ page }) => {
   await fresh(page);
-  await page.getByRole('button', { name: 'Skip tour' }).click();
   const vp = page.viewportSize()!;
 
   const count = page.getByTestId('count-top');
@@ -79,7 +73,7 @@ test('3. a quiet top: count in one small pill, search at the top, zoom / Centre 
   expect(c.height).toBeLessThanOrEqual(40);
   expect(c.width).toBeLessThan(260);
 
-  const search = (await page.getByRole('combobox', { name: 'Search claims and sources' }).boundingBox())!;
+  const search = (await page.getByRole('combobox', { name: 'Search points and proof' }).boundingBox())!;
   expect(search.y).toBeLessThan(40);
   expect(Math.abs(search.x + search.width / 2 - vp.width / 2)).toBeLessThan(4); // centred
 
@@ -102,19 +96,18 @@ test('3. a quiet top: count in one small pill, search at the top, zoom / Centre 
     area += b.width * b.height;
   }
   expect(area / (vp.width * vp.height)).toBeLessThan(0.1);
-  // Ledger / Sources / Draft check are still there, as quiet tabs.
-  for (const name of ['Sky', 'Ledger', 'Sources', 'Draft check']) {
+  // The other views are still there, as quiet tabs (renamed in Step 3).
+  for (const name of ['Sky', 'What’s missing', 'Proof', 'Writing']) {
     await expect(page.getByRole('navigation', { name: 'Views' }).getByRole('button', { name, exact: true })).toBeVisible();
   }
 });
 
-test('4. tap a blue star: the card leads with “Needs reading”, and keeps the THIN tag, type, sources and next step', async ({ page }) => {
+test('4. tap a blue star: the card leads with “Needs proof” (Step 3 wording), and keeps the THIN tag, type, sources and next step', async ({ page }) => {
   await fresh(page);
-  await page.getByRole('button', { name: 'Skip tour' }).click();
   await page.getByTestId('star-c-5518').locator('.hit').click();
   const card = page.getByTestId('claim-card');
   const lead = page.getByTestId('card-lead');
-  await expect(lead).toHaveText('Needs reading');
+  await expect(lead).toHaveText('Needs proof');
   // Plain words first, the tag underneath.
   // (Measured in one frame: the card may still be sliding up.)
   const leadAbove = await page.evaluate(() => {
@@ -127,7 +120,7 @@ test('4. tap a blue star: the card leads with “Needs reading”, and keeps the
   await expect(page.getByTestId('card-state')).toContainText('THIN');
   await expect(page.getByTestId('card-type')).toHaveText('MEASURED');
   await expect(page.getByTestId('card-source-s-govtech')).toContainText('GovTech n.d.');
-  await expect(page.getByTestId('card-next')).toContainText('Read GovTech n.d., at least the part you cite.');
+  await expect(page.getByTestId('card-next')).toContainText('Read GovTech n.d., at least the part you rely on.');
   await page.screenshot({ path: 'test-results/shots/step2-1-4-card.png' });
 
   // The other two leads.
@@ -140,7 +133,6 @@ test('4. tap a blue star: the card leads with “Needs reading”, and keeps the
 
 test('5. “What if I read this?”: Keep / Cancel show in the peek without dragging; Cancel returns; Keep saves', async ({ page }) => {
   await fresh(page);
-  await page.getByRole('button', { name: 'Skip tour' }).click();
   const count = page.getByTestId('count-top');
   const sheet = page.getByTestId('sheet');
   const star = page.getByTestId('star-c-323');

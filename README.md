@@ -102,3 +102,20 @@ asterism-*.md     the build specs, one per step
 ## Fonts
 
 The fonts in `public/fonts/` are under the SIL Open Font License; the licence texts are next to them.
+
+## Working rules — evidence, not words
+
+Never accept "done" without evidence. Every builder report must include:
+
+- Pass / fail per acceptance item in the spec
+- Test counts: unit tests, browser tests, new tests added
+- Typecheck and production build: pass or fail
+- Every file changed, listed by name
+- Phone: simulated (emulated) or real device — say which
+- Sample still 0 holds / 11 thin / 2 open, fixed rules unchanged
+- What was NOT done: deploy / commit / push, unless John said so
+- Anything skipped, cut, or uncertain — said out loud
+
+Every review must include blockers, small fixes, and what was verified and how. No code changes during a read-only review.
+
+Builder never grades its own homework: Claude builds, Codex reviews; Codex builds, Claude reviews; Astro plans and checks live. One spec file per step is the source of truth. A fix with no test is not finished.

@@ -21,6 +21,7 @@ import {
   type Source,
   LEVEL_INFO,
   claimName,
+  claimsAbove,
   countsAsRead,
   sourceName,
 } from './model';
@@ -87,8 +88,8 @@ export function assess(project: Project): Assessment {
         state: 'OPEN',
         reasons: [
           claim.type === 'MINE'
-            ? { code: 'needs-claims', text: 'Your own claim, with nothing under it yet.' }
-            : { code: 'needs-source', text: 'No source behind it yet.' },
+            ? { code: 'needs-claims', text: 'Your own point, with nothing under it yet.' }
+            : { code: 'needs-source', text: 'No proof behind it yet.' },
         ],
       };
     } else {
@@ -99,17 +100,17 @@ export function assess(project: Project): Assessment {
           sourceIds: backing.map((s) => s.id),
           text:
             backing.length === 1
-              ? `Its source, ${sourceName(backing[0])}, is marked “${LEVEL_INFO[backing[0].readingLevel].name}”.`
-              : `None of its ${backing.length} sources is marked part read or read.`,
+              ? `Its proof, ${sourceName(backing[0])}, is marked “${LEVEL_INFO[backing[0].readingLevel].name}”.`
+              : `None of its ${backing.length} pieces of proof is marked part read or read.`,
         });
       }
       under.forEach((child, i) => {
         const r = below[i];
         if (!r) reasons.push({ code: 'loop', claimId: child.id, text: `Rests on itself through ${claimName(child)}.` });
         else if (r.state === 'OPEN')
-          reasons.push({ code: 'rests-on-open', claimId: child.id, text: `Rests on an open claim: ${claimName(child)}.` });
+          reasons.push({ code: 'rests-on-open', claimId: child.id, text: `Rests on a point with nothing behind it: ${claimName(child)}.` });
         else if (r.state === 'THIN')
-          reasons.push({ code: 'rests-on-thin', claimId: child.id, text: `Rests on a thin claim: ${claimName(child)}.` });
+          reasons.push({ code: 'rests-on-thin', claimId: child.id, text: `Rests on a point that needs proof: ${claimName(child)}.` });
       });
       result = { state: reasons.length ? 'THIN' : 'HOLDS', reasons };
     }
@@ -129,14 +130,14 @@ export function assess(project: Project): Assessment {
 
 function assessThesis(project: Project, byId: Record<string, ClaimAssessment>, top: string[]): ClaimAssessment {
   if (!top.length) {
-    return { state: 'OPEN', reasons: [{ code: 'needs-claims', text: 'No claims under the thesis yet.' }] };
+    return { state: 'OPEN', reasons: [{ code: 'needs-claims', text: 'No points under it yet.' }] };
   }
   const reasons: Reason[] = [];
   for (const id of top) {
     const claim = project.claims.find((c) => c.id === id)!;
     const st = byId[id].state;
-    if (st === 'OPEN') reasons.push({ code: 'rests-on-open', claimId: id, text: `Rests on an open claim: ${claimName(claim)}.` });
-    if (st === 'THIN') reasons.push({ code: 'rests-on-thin', claimId: id, text: `Rests on a thin claim: ${claimName(claim)}.` });
+    if (st === 'OPEN') reasons.push({ code: 'rests-on-open', claimId: id, text: `Rests on a point with nothing behind it: ${claimName(claim)}.` });
+    if (st === 'THIN') reasons.push({ code: 'rests-on-thin', claimId: id, text: `Rests on a point that needs proof: ${claimName(claim)}.` });
   }
   const state: ClaimState = reasons.some((r) => r.code === 'rests-on-open') ? 'OPEN' : reasons.length ? 'THIN' : 'HOLDS';
   return { state, reasons };
@@ -187,8 +188,8 @@ export function nextStep(project: Project, a: Assessment, claimId: string): Next
 
   if (result.state === 'OPEN') {
     return claim.type === 'MINE'
-      ? { text: 'Add a claim it rests on.', claimId }
-      : { text: 'Add a source behind it.', claimId };
+      ? { text: 'Add a point it rests on, or proof behind it.', claimId }
+      : { text: 'Add proof behind it.', claimId };
   }
 
   const own = result.reasons.find((r) => r.code === 'source-not-read');
@@ -196,7 +197,7 @@ export function nextStep(project: Project, a: Assessment, claimId: string): Next
     const best = pickMost(own.sourceIds, (id) => waiting.get(id)?.length ?? 0);
     const n = waiting.get(best)?.length ?? 0;
     return {
-      text: `Read ${sourceName(sources.get(best)!)}, at least the part you cite. ${plural(n, 'One claim waits', 'claims wait')} on it.`,
+      text: `Read ${sourceName(sources.get(best)!)}, at least the part you rely on. ${plural(n, 'One point waits', 'points wait')} on it.`,
       sourceId: best,
     };
   }
@@ -209,9 +210,9 @@ export function nextStep(project: Project, a: Assessment, claimId: string): Next
  * thesis standing in for "what it rests on".
  */
 export function thesisNextStep(project: Project, a: Assessment): NextStep {
-  if (!project.claims.length) return { text: 'Add the first claim your thesis rests on.' };
-  if (a.thesis.state === 'HOLDS') return { text: 'Nothing needed: the thesis holds.' };
-  return stepFromBelow(project, a, a.topLevelIds, null) ?? { text: 'Nothing needed: the thesis holds.' };
+  if (!project.claims.length) return { text: 'Add the first point your big idea rests on.' };
+  if (a.thesis.state === 'HOLDS') return { text: 'Nothing needed: it holds.' };
+  return stepFromBelow(project, a, a.topLevelIds, null) ?? { text: 'Nothing needed: it holds.' };
 }
 
 /**
@@ -246,7 +247,7 @@ function stepFromBelow(project: Project, a: Assessment, startIds: string[], self
     const best = pickMost([...localCount.keys()], (id) => localCount.get(id)! * 1000 + (waiting.get(id)?.length ?? 0));
     const n = localCount.get(best)!;
     return {
-      text: `Under it: read ${stop(sourceName(sources.get(best)!))} ${plural(n, 'One claim', 'claims')} under it ${n === 1 ? 'waits' : 'wait'} on it.`,
+      text: `Under it: read ${stop(sourceName(sources.get(best)!))} ${plural(n, 'One point', 'points')} under it ${n === 1 ? 'waits' : 'wait'} on it.`,
       sourceId: best,
     };
   }
@@ -255,8 +256,8 @@ function stepFromBelow(project: Project, a: Assessment, startIds: string[], self
   if (open) {
     const c = claims.get(open)!;
     return c.type === 'MINE'
-      ? { text: `Under it: add a claim under “${claimName(c)}”.`, claimId: open }
-      : { text: `Under it: find a source for “${claimName(c)}”.`, claimId: open };
+      ? { text: `Under it: add a point under “${claimName(c)}”.`, claimId: open }
+      : { text: `Under it: add proof for “${claimName(c)}”.`, claimId: open };
   }
   return null;
 }
@@ -271,4 +272,59 @@ function pickMost(ids: string[], score: (id: string) => number): string {
   let best = ids[0];
   for (const id of ids) if (score(id) > score(best)) best = id;
   return best;
+}
+
+/* ------------------------------------------------------- what's missing */
+
+const WEAKNESS: Record<ClaimState, number> = { OPEN: 0, THIN: 1, HOLDS: 2 };
+
+/**
+ * Every point, weakest first: nothing behind it, then needs proof, then
+ * solid. Among equals, the one the most other points rest on comes first,
+ * then the order they were added.
+ */
+export function weakestFirst(project: Project, a: Assessment): Claim[] {
+  const impact = new Map(project.claims.map((c) => [c.id, claimsAbove(project, c.id).size]));
+  return project.claims
+    .map((c, i) => ({ c, i }))
+    .sort(
+      (x, y) =>
+        WEAKNESS[a.byId[x.c.id].state] - WEAKNESS[a.byId[y.c.id].state] ||
+        impact.get(y.c.id)! - impact.get(x.c.id)! ||
+        x.i - y.i,
+    )
+    .map((x) => x.c);
+}
+
+export interface PlainAction {
+  /** Two or three words: "Read this proof", "Add proof", "Add a point". */
+  label: string;
+  kind: 'read' | 'add-proof' | 'add-point' | 'fix' | 'none';
+  /** For read: the proof to read. */
+  sourceId?: string;
+  /** For add-proof and add-point: the point to add it to. */
+  claimId?: string;
+}
+
+/** The one plain thing to do next for a point, from the same rules as nextStep. */
+export function plainAction(project: Project, a: Assessment, claimId: string): PlainAction {
+  const state = a.byId[claimId]?.state;
+  if (!state || state === 'HOLDS') return { label: 'Nothing to do', kind: 'none' };
+  const step = nextStep(project, a, claimId);
+    if (step.sourceId) return { label: 'Mark proof you read', kind: 'read', sourceId: step.sourceId };
+  const target = step.claimId ? project.claims.find((c) => c.id === step.claimId) : undefined;
+  if (!target) return { label: 'Fix what it rests on', kind: 'fix', claimId };
+  // A point of your own with nothing behind it is filled with points under it.
+  return target.type === 'MINE' && a.byId[target.id].state === 'OPEN'
+    ? { label: 'Add a point', kind: 'add-point', claimId: target.id }
+    : { label: 'Add your proof', kind: 'add-proof', claimId: target.id };
+}
+
+/** How many points hold, out of all of them. */
+export function progress(a: Assessment): { holds: number; total: number; pct: number; line: string } {
+  const total = a.counts.HOLDS + a.counts.THIN + a.counts.OPEN;
+  const holds = a.counts.HOLDS;
+  const pct = total ? Math.round((holds / total) * 100) : 0;
+  const line = total === 0 ? 'No points yet' : `${holds} of ${total} ${total === 1 ? 'point is' : 'points are'} solid`;
+  return { holds, total, pct, line };
 }

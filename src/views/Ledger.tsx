@@ -1,8 +1,10 @@
-import { type ClaimState, type Project, TYPE_INFO, claimName, sourceName } from '../model';
-import { type Assessment, countLine, nextStep } from '../rules';
+/*
+ * What's missing (the ledger): every point, weakest first, each with one
+ * plain thing to do next. The order and the actions come from the rules.
+ */
+import { type Project, STATE_PLAIN, TEMPLATE_INFO, TYPE_INFO, claimName, sourceName } from '../model';
+import { type Assessment, type PlainAction, countLine, nextStep, plainAction, progress, weakestFirst } from '../rules';
 import { LevelTag, StateBadge } from '../ui';
-
-const ORDER: Record<ClaimState, number> = { OPEN: 0, THIN: 1, HOLDS: 2 };
 
 export function Ledger({
   project,
@@ -10,54 +12,52 @@ export function Ledger({
   onAdd,
   onEdit,
   onDelete,
-  onShowSource,
+  onAction,
 }: {
   project: Project;
   a: Assessment;
   onAdd: () => void;
   onEdit: (id: string) => void;
   onDelete: (id: string) => void;
-  onShowSource: (id: string) => void;
+  /** Do the row's plain action: read a proof, add proof, add a point. */
+  onAction: (action: PlainAction, rowId: string) => void;
 }) {
   const sources = new Map(project.sources.map((s) => [s.id, s]));
   const claims = new Map(project.claims.map((c) => [c.id, c]));
-  // Gaps first: OPEN, then THIN, then HOLDS. Within a state, the order they were added.
-  const rows = project.claims
-    .map((c, i) => ({ c, i }))
-    .sort((x, y) => ORDER[a.byId[x.c.id].state] - ORDER[a.byId[y.c.id].state] || x.i - y.i)
-    .map((x) => x.c);
+  const rows = weakestFirst(project, a);
+  const pr = progress(a);
+  const centre = TEMPLATE_INFO[project.template].centre;
 
   return (
-    <section aria-label="Ledger" className="ledger">
+    <section aria-label="What's missing" className="ledger">
       <div className="view-head">
         <div>
-          <h2>Claim ledger</h2>
+          <h2>What’s missing</h2>
           <p className="fine">
-            Every claim, gaps first. <span data-testid="count-ledger">{countLine(a.counts)}</span>
+            Weakest first, so you always know what to do next. {pr.line}. <span data-testid="count-ledger">{countLine(a.counts)}</span>
           </p>
         </div>
         <button type="button" className="btn pri" onClick={onAdd}>
-          + Add a claim
+          + Add a point
         </button>
       </div>
 
       <div className="thesis-row">
-        <span className="kicker">Thesis</span>
-        <span className="thesis-row-text">{project.thesis.title || 'No thesis sentence yet.'}</span>
+        <span className="kicker">{centre}</span>
+        <span className="thesis-row-text">{project.thesis.title || 'No big idea written yet.'}</span>
         <StateBadge state={a.thesis.state} />
       </div>
 
       {rows.length === 0 ? (
-        <p className="empty">No claims yet. Add the first claim your thesis rests on.</p>
+        <p className="empty">No points yet. Add the first point your big idea rests on.</p>
       ) : (
         <table className="table">
           <thead>
             <tr>
-              <th scope="col">Claim</th>
-              <th scope="col">Type</th>
+              <th scope="col">Point</th>
               <th scope="col">State</th>
               <th scope="col">Rests on</th>
-              <th scope="col">Next step</th>
+              <th scope="col">What to do</th>
               <th scope="col">
                 <span className="sr">Actions</span>
               </th>
@@ -67,18 +67,18 @@ export function Ledger({
             {rows.map((c) => {
               const r = a.byId[c.id];
               const step = nextStep(project, a, c.id);
+              const act = plainAction(project, a, c.id);
               return (
                 <tr key={c.id} data-testid={`row-${c.id}`} data-state={r.state}>
                   <td>
                     <b className="row-name">{claimName(c)}</b>
                     {c.label.trim() && <p className="row-text">{c.text}</p>}
-                  </td>
-                  <td>
                     <span className={`type type-${c.type.toLowerCase()}`} title={TYPE_INFO[c.type].gloss}>
-                      {TYPE_INFO[c.type].name}
+                      {c.type}
                     </span>
                   </td>
                   <td>
+                    <span className={`row-plain lead-${r.state.toLowerCase()}`}>{STATE_PLAIN[r.state]}</span>
                     <StateBadge state={r.state} />
                   </td>
                   <td>
@@ -97,16 +97,15 @@ export function Ledger({
                     </ul>
                   </td>
                   <td className="next">
-                    {step.sourceId ? (
-                      <button type="button" className="linkish" onClick={() => onShowSource(step.sourceId!)}>
-                        {step.text}
-                      </button>
-                    ) : r.state === 'OPEN' && step.claimId === c.id ? (
-                      <button type="button" className="linkish" onClick={() => onEdit(c.id)}>
-                        {step.text}
-                      </button>
+                    {act.kind === 'none' ? (
+                      <span className="fine">Nothing to do: it holds.</span>
                     ) : (
-                      step.text
+                      <>
+                        <button type="button" className="btn small act" data-testid={`action-${c.id}`} onClick={() => onAction(act, c.id)}>
+                          {act.label}
+                        </button>
+                        <p className="fine next-detail">{step.text}</p>
+                      </>
                     )}
                   </td>
                   <td className="actions">

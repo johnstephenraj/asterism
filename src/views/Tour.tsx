@@ -1,74 +1,124 @@
 /*
- * The guided first try: three steps on the sample thesis, and the user does
- * step 3 for real. The tour logic lives in App; this is only the bubble.
+ * The tour: five steps on a fresh copy of the sample, and the user does
+ * steps 3 and 4 for real. The user's own sky is put aside and comes back on
+ * Undo, on Skip, or on a reload halfway through. The tour logic lives in
+ * App; this is only the bubble.
  */
-export type TourStep = 'thesis' | 'click' | 'read' | 'done';
+import { STATE_SHORT } from '../model';
 
-const STEPS: Record<Exclude<TourStep, 'done'>, { n: number; text: string }> = {
-  thesis: { n: 1, text: 'This is your thesis. It’s OPEN because claims under it are open.' },
-  click: { n: 2, text: 'Tap the glowing blue star.' },
-  read: { n: 3, text: 'Try marking its source as Read — watch it turn gold.' },
-};
+export type TourStep = 'idea' | 'colour' | 'click' | 'read' | 'missing' | 'explore';
+
+const N: Record<Exclude<TourStep, 'explore'>, number> = { idea: 1, colour: 2, click: 3, read: 4, missing: 5 };
 
 export function TourBubble({
   step,
   countText,
-  ownThesisAside,
+  firstMissing,
   onNext,
+  onBack,
   onSkip,
   onUndo,
+  onStartOwn,
   onKeep,
 }: {
-  step: TourStep;
+  step: Exclude<TourStep, 'explore'>;
   countText: string;
-  /** The user's own thesis was put aside for the tour. */
-  ownThesisAside: boolean;
+  /** Step 5: the weakest point and what to do about it. */
+  firstMissing: { name: string; action: string } | null;
   onNext: () => void;
+  onBack: () => void;
   onSkip: () => void;
   onUndo: () => void;
+  onStartOwn: () => void;
   onKeep: () => void;
 }) {
-  if (step === 'done') {
-    return (
-      <div className="tour" role="dialog" aria-label="Tour" data-testid="tour" data-step="done">
-        <p className="tour-n">Done</p>
-        <p className="tour-text">It turned gold: that claim holds now. {countText}.</p>
-        <p className="tour-sub">
-          {ownThesisAside
-            ? 'Undo the tour to get your own thesis back.'
-            : 'Undo to put the sample back as it was, or keep exploring.'}
-        </p>
-        <div className="tour-actions">
-          <button type="button" className="btn pri" onClick={onUndo}>
-            Undo tour changes
-          </button>
-          {!ownThesisAside && (
+  const n = N[step];
+  return (
+    <div className="tour" role="dialog" aria-label="Tour" data-testid="tour" data-step={step}>
+      <p className="tour-n">
+        <span>{n} of 5</span>
+        <span className="tour-dots" aria-hidden="true">
+          {[1, 2, 3, 4, 5].map((i) => (
+            <i key={i} className={i <= n ? 'on' : ''} />
+          ))}
+        </span>
+      </p>
+
+      {step === 'idea' && (
+        <>
+          <p className="tour-text">Your big idea sits in the middle. Your points sit around it.</p>
+          <p className="tour-sub">“We should launch in March” → “Customers want this” → “12 customer interviews, read.” A connection means this point rests on that. You bring the proof; Asterism checks what it holds up.</p>
+        </>
+      )}
+      {step === 'colour' && (
+        <>
+          <p className="tour-text">Colour is honesty.</p>
+          <ul className="tour-legend">
+            <li>
+              <i className="lg lg-holds" /> <b>Gold</b> is backed by proof you marked read. Asterism does not check whether the proof is true or credible — you do.
+            </li>
+            <li>
+              <i className="lg lg-thin" /> <b>Blue</b> {STATE_SHORT.THIN.toLowerCase()}: there is proof, not read yet.
+            </li>
+            <li>
+              <i className="lg lg-open" /> <b>Hollow</b> is just a {STATE_SHORT.OPEN.toLowerCase()} so far.
+            </li>
+          </ul>
+        </>
+      )}
+      {step === 'click' && (
+        <>
+          <p className="tour-text">Tap the glowing blue star.</p>
+          <p className="tour-sub">The one with the gold arrow over it.</p>
+        </>
+      )}
+      {step === 'read' && (
+        <>
+          <p className="tour-text">Mark proof you read — watch it turn gold.</p>
+          <p className="tour-sub">The glowing Read button, in the card below. You bring the proof; Asterism checks what it holds up.</p>
+        </>
+      )}
+      {step === 'missing' && (
+        <>
+          <p className="tour-text">That point holds now. {countText}.</p>
+          <p className="tour-sub">
+            <b>What’s missing</b> lists your weakest point first, so you always know what to do next.
+            {firstMissing && (
+              <>
+                {' '}
+                First up: “{firstMissing.name}” — <b>{firstMissing.action}</b>.
+              </>
+            )}
+          </p>
+        </>
+      )}
+
+      <div className="tour-actions">
+        {step === 'missing' ? (
+          <>
+            <button type="button" className="btn pri" onClick={onUndo}>
+              Undo tour changes
+            </button>
+            <button type="button" className="btn" onClick={onStartOwn}>
+              Start my own sky
+            </button>
             <button type="button" className="btn" onClick={onKeep}>
               Keep exploring
             </button>
-          )}
-        </div>
-      </div>
-    );
-  }
-  const s = STEPS[step];
-  return (
-    <div className="tour" role="dialog" aria-label="Tour" data-testid="tour" data-step={step}>
-      <p className="tour-n">{s.n} of 3</p>
-      <p className="tour-text">{s.text}</p>
-      {step === 'click' && (
-        <p className="tour-sub">It has a gold arrow over it. Blue means THIN: it is backed, but by something not read yet.</p>
-      )}
-      {ownThesisAside && step === 'thesis' && (
-        <p className="tour-sub">The tour uses the sample thesis. Yours comes back when it ends.</p>
-      )}
-      <div className="tour-actions">
-        {step === 'thesis' && (
-          <button type="button" className="btn pri" onClick={onNext}>
-            Next
-          </button>
+          </>
+        ) : (
+          (step === 'idea' || step === 'colour') && (
+            <button type="button" className="btn pri" onClick={onNext}>
+              Next
+            </button>
+          )
         )}
-        <button type="button" className="btn ghost" onClick={onSkip}>
+      </div>
+      <div className="tour-nav">
+        <button type="button" className="linkish" onClick={onBack} disabled={step === 'idea'}>
+          Back
+        </button>
+        <button type="button" className="linkish" onClick={onSkip}>
           Skip tour
         </button>
       </div>

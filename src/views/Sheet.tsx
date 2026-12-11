@@ -11,12 +11,13 @@ import {
   READING_LEVELS,
   STATE_INFO,
   STATE_PLAIN,
+  TEMPLATE_INFO,
   TYPE_INFO,
   claimName,
   countsAsRead,
   sourceName,
 } from '../model';
-import { type Assessment, countLine, nextStep, thesisNextStep } from '../rules';
+import { type Assessment, type PlainAction, countLine, nextStep, plainAction, thesisNextStep } from '../rules';
 import { StateBadge } from '../ui';
 
 /* ----------------------------------------------------------- the sheet */
@@ -171,6 +172,12 @@ export function ClaimCard({
   onOpen,
   onEdit,
   onDelete,
+  onAddProof,
+  onAddNote,
+  onEditNote,
+  onDeleteNote,
+  onNextAction,
+  onRemoveLink,
 }: {
   project: Project;
   a: Assessment;
@@ -184,6 +191,12 @@ export function ClaimCard({
   onOpen: (claimId: string) => void;
   onEdit: () => void;
   onDelete: () => void;
+  onAddProof: () => void;
+  onAddNote: () => void;
+  onEditNote: (noteId: string) => void;
+  onDeleteNote: (noteId: string) => void;
+  onNextAction: (action: PlainAction) => void;
+  onRemoveLink: (claimId: string) => void;
 }) {
   const claim = project.claims.find((c) => c.id === claimId);
   if (!claim) return null;
@@ -192,6 +205,8 @@ export function ClaimCard({
   const real = a.byId[claim.id];
   const pv = preview?.a.byId[claim.id];
   const step = nextStep(project, a, claim.id);
+  const action = plainAction(project, a, claim.id);
+  const notes = project.notes.filter((n) => n.claimId === claim.id);
 
   return (
     <article className="card" data-testid="claim-card" data-claim={claim.id}>
@@ -213,16 +228,17 @@ export function ClaimCard({
       </div>
       <h2 className="card-title">{claimName(claim)}</h2>
       {claim.label.trim() && <p className="card-text">{claim.text}</p>}
-      {!pv && <p className="fine card-gloss">{STATE_INFO[real.state].gloss}</p>}
+      {!pv && <p className="fine card-gloss">{STATE_INFO[real.state].gloss}{real.state === 'HOLDS' && ' Gold only means backed by proof you marked read. Asterism does not check whether it is true or credible — you do.'}</p>}
 
       <div className="next-box" data-testid="card-next">
         <span className="kicker">Next step</span>
         <p>{step.text}</p>
+        {action.kind !== 'none' && <button type="button" className="btn pri next-action" onClick={() => onNextAction(action)}>{action.label}</button>}
       </div>
 
-      <h3 className="kicker">Sources behind it</h3>
+      <h3 className="kicker">Proof behind it</h3>
       {claim.sourceIds.length === 0 ? (
-        <p className="fine">No source yet.{claim.type === 'MINE' ? ' Your own claims can rest on other claims instead.' : ''}</p>
+        <p className="fine">No proof yet.{claim.type === 'MINE' ? ' Your own points can rest on other points instead.' : ''}</p>
       ) : (
         <ul className="card-sources">
           {claim.sourceIds.map((sid) => {
@@ -253,10 +269,13 @@ export function ClaimCard({
           })}
         </ul>
       )}
+      <button type="button" className="btn small add-proof" onClick={onAddProof}>
+        + Add your proof
+      </button>
 
-      <h3 className="kicker">Rests on</h3>
+      <h3 className="kicker">Rests on these points</h3>
       {claim.restsOnClaimIds.length === 0 ? (
-        <p className="fine">No claims under it.</p>
+        <p className="fine">No points under it. Drag from a star’s edge handle to connect it; dragging its body only moves it.</p>
       ) : (
         <ul className="rests">
           {claim.restsOnClaimIds.map((id) => (
@@ -265,6 +284,7 @@ export function ClaimCard({
                 {claimName(claims.get(id)!)}
               </button>
               <StateBadge state={a.byId[id].state} />
+              <button type="button" className="linkish danger" onClick={() => onRemoveLink(id)}>Remove</button>
             </li>
           ))}
         </ul>
@@ -272,7 +292,7 @@ export function ClaimCard({
 
       {real.reasons.length > 0 && (
         <>
-          <h3 className="kicker">Why it is {real.state.toLowerCase()}</h3>
+          <h3 className="kicker">Why</h3>
           <ul className="reasons">
             {real.reasons.map((r, i) => (
               <li key={i}>{r.text}</li>
@@ -281,12 +301,38 @@ export function ClaimCard({
         </>
       )}
 
+      <section className="card-notes" data-testid="card-notes" aria-label="Notes">
+        <h3 className="kicker">Notes</h3>
+        <p className="fine">Notes don’t make a point solid. Proof does.</p>
+        {notes.length > 0 && (
+          <ul className="notes">
+            {notes.map((n) => (
+              <li key={n.id} data-testid={`note-${n.id}`}>
+                {n.title.trim() && <b className="note-title">{n.title}</b>}
+                {n.text.trim() && <p className="note-text">{n.text}</p>}
+                <div className="note-actions">
+                  <button type="button" className="linkish" onClick={() => onEditNote(n.id)} aria-label={`Edit note ${n.title || n.text}`}>
+                    Edit
+                  </button>
+                  <button type="button" className="linkish danger" onClick={() => onDeleteNote(n.id)} aria-label={`Delete note ${n.title || n.text}`}>
+                    Delete
+                  </button>
+                </div>
+              </li>
+            ))}
+          </ul>
+        )}
+        <button type="button" className="btn small" onClick={onAddNote}>
+          + Add a note
+        </button>
+      </section>
+
       <div className="card-actions">
         <button type="button" className="btn small" onClick={onEdit}>
-          Edit claim
+          Edit point
         </button>
         <button type="button" className="btn small danger" onClick={onDelete}>
-          Delete claim
+          Delete point
         </button>
       </div>
     </article>
@@ -315,7 +361,7 @@ function PreviewBox({
     <div className="preview-box" role="status" data-testid="preview-box" ref={ref}>
       <p className="preview-flag">Preview — not saved yet</p>
       <p>
-        If you read <b>{s ? sourceName(s) : 'this source'}</b>:
+        If you read <b>{s ? sourceName(s) : 'this proof'}</b>:
       </p>
       <p className="preview-counts">
         <span>{countLine(a.counts)}</span> <span aria-hidden="true">→</span> <b>{countLine(preview.a.counts)}</b>
@@ -347,28 +393,29 @@ export function ThesisCard({
   onAddClaim: () => void;
   onEditThesis: () => void;
 }) {
+  const centre = TEMPLATE_INFO[project.template].centre;
   const claims = new Map(project.claims.map((c) => [c.id, c]));
   return (
     <article className="card" data-testid="thesis-card">
       <p className={`card-lead lead-${a.thesis.state.toLowerCase()}`} data-testid="card-lead">
-        {a.thesis.state === 'OPEN' && project.claims.length ? 'Something under it is still open' : STATE_PLAIN[a.thesis.state]}
+        {a.thesis.state === 'OPEN' && project.claims.length ? 'Something under it is still a guess' : STATE_PLAIN[a.thesis.state]}
       </p>
       <div className="card-state">
         <StateBadge state={a.thesis.state} />
-        <span className="type-tag">THESIS</span>
+        <span className="type-tag">{centre.toUpperCase()}</span>
         <span className="fine card-count">{countLine(a.counts)}</span>
       </div>
-      <h2 className="card-title thesis-sentence">{project.thesis.title || 'No thesis sentence yet.'}</h2>
+      <h2 className="card-title thesis-sentence">{project.thesis.title || 'No big idea written yet.'}</h2>
       {a.thesis.state === 'OPEN' && project.claims.length > 0 && (
-        <p className="fine">The thesis is open while any claim directly under it is open.</p>
+        <p className="fine">Your big idea stays hollow while any point directly under it has nothing behind it.</p>
       )}
       <div className="next-box" data-testid="card-next">
         <span className="kicker">Next step</span>
         <p>{thesisNextStep(project, a).text}</p>
       </div>
-      <h3 className="kicker">Directly under it</h3>
+      <h3 className="kicker">Points directly under it</h3>
       {a.topLevelIds.length === 0 ? (
-        <p className="fine">No claims yet.</p>
+        <p className="fine">No points yet. Tap empty sky, or the + button, to add one.</p>
       ) : (
         <ul className="rests">
           {a.topLevelIds.map((id) => (
@@ -383,10 +430,10 @@ export function ThesisCard({
       )}
       <div className="card-actions">
         <button type="button" className="btn small pri" onClick={onAddClaim}>
-          + Add a claim
+          + Add a point
         </button>
         <button type="button" className="btn small" onClick={onEditThesis}>
-          Edit thesis
+          Edit big idea
         </button>
       </div>
       <p className="fine keep-note">

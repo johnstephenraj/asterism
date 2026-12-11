@@ -1,6 +1,7 @@
 import { type FormEvent, useMemo, useState } from 'react';
 import {
   type Claim,
+  type Note,
   type Project,
   type ReadingLevel,
   type Source,
@@ -62,10 +63,10 @@ export function ClaimForm({
   };
 
   return (
-    <Modal title={claim ? 'Edit claim' : 'Add a claim'} onClose={onClose}>
+    <Modal title={claim ? 'Edit point' : 'Add a point'} onClose={onClose}>
       <form className="form" onSubmit={submit}>
         <label>
-          <span>Claim</span>
+          <span>Point</span>
           <textarea
             required
             rows={3}
@@ -79,7 +80,7 @@ export function ClaimForm({
           <input value={draft.label} onChange={(e) => set({ label: e.target.value })} maxLength={48} />
         </label>
         <fieldset>
-          <legend>Kind of claim</legend>
+          <legend>Kind of point</legend>
           <div className="choices">
             {CLAIM_TYPES.map((t) => (
               <label key={t} className="choice">
@@ -92,8 +93,8 @@ export function ClaimForm({
         </fieldset>
 
         <fieldset>
-          <legend>Sources behind it</legend>
-          {project.sources.length === 0 && <p className="fine">No sources yet. Add them in Sources.</p>}
+          <legend>Proof behind it</legend>
+          {project.sources.length === 0 && <p className="fine">No proof yet. Add it in Proof.</p>}
           <div className="checklist">
             {project.sources.map((s) => (
               <label key={s.id}>
@@ -110,8 +111,8 @@ export function ClaimForm({
         </fieldset>
 
         <fieldset>
-          <legend>Claims it rests on</legend>
-          {others.length === 0 && <p className="fine">No other claims it could rest on.</p>}
+          <legend>Points it rests on</legend>
+          {others.length === 0 && <p className="fine">No other points it could rest on.</p>}
           <div className="checklist">
             {others.map((c) => (
               <label key={c.id}>
@@ -124,7 +125,7 @@ export function ClaimForm({
               </label>
             ))}
           </div>
-          <p className="fine">A claim nothing else rests on sits directly under the thesis.</p>
+          <p className="fine">A point nothing else rests on backs up your big idea directly.</p>
         </fieldset>
 
         <div className="preview" aria-live="polite">
@@ -137,7 +138,7 @@ export function ClaimForm({
             Cancel
           </button>
           <button type="submit" className="btn pri" disabled={!draft.text.trim()}>
-            {claim ? 'Save claim' : 'Add claim'}
+            {claim ? 'Save point' : 'Add point'}
           </button>
         </div>
       </form>
@@ -201,7 +202,7 @@ export function SourceForm({
   };
 
   return (
-    <Modal title={source ? 'Edit source' : 'Add a source'} onClose={onClose}>
+    <Modal title={source ? 'Edit proof' : 'Add proof'} onClose={onClose}>
       <form className="form" onSubmit={submit}>
         <label>
           <span>Title</span>
@@ -219,7 +220,7 @@ export function SourceForm({
         </div>
         <div className="row">
           <label className="grow">
-            <span>Cited in your draft as <i>(optional)</i></span>
+            <span>Cited in your writing as <i>(optional)</i></span>
             <input value={draft.citedAs} onChange={(e) => set({ citedAs: e.target.value })} placeholder="Rivera 2021" />
           </label>
           <label className="grow">
@@ -246,7 +247,7 @@ export function SourceForm({
         </fieldset>
 
         <fieldset>
-          <legend>Saved passages <i>(exact words, for the draft check)</i></legend>
+          <legend>Saved passages <i>(exact words, for Check my writing)</i></legend>
           {draft.savedPassages.map((p) => (
             <div className="passage-edit" key={p.id}>
               <textarea rows={2} value={p.text} onChange={(e) => setPassage(p.id, { text: e.target.value })} aria-label="Passage text" />
@@ -275,8 +276,8 @@ export function SourceForm({
         </label>
 
         <fieldset>
-          <legend>Claims it stands behind</legend>
-          {project.claims.length === 0 && <p className="fine">No claims yet.</p>}
+          <legend>Points it backs up</legend>
+          {project.claims.length === 0 && <p className="fine">No points yet.</p>}
           <div className="checklist">
             {project.claims.map((c) => (
               <label key={c.id}>
@@ -296,7 +297,7 @@ export function SourceForm({
             Cancel
           </button>
           <button type="submit" className="btn pri" disabled={!valid}>
-            {source ? 'Save source' : 'Add source'}
+            {source ? 'Save proof' : 'Add proof'}
           </button>
         </div>
       </form>
@@ -308,16 +309,19 @@ export function SourceForm({
 
 export function ThesisForm({
   title,
+  centre,
   onSave,
   onClose,
 }: {
   title: string;
+  /** What the big idea is called in this sky: Thesis, Decision, Goal… */
+  centre: string;
   onSave: (title: string) => void;
   onClose: () => void;
 }) {
   const [value, setValue] = useState(title);
   return (
-    <Modal title="Your thesis" onClose={onClose}>
+    <Modal title="Your big idea" onClose={onClose}>
       <form
         className="form"
         onSubmit={(e) => {
@@ -326,8 +330,8 @@ export function ThesisForm({
         }}
       >
         <label>
-          <span>The thesis, in one sentence a reader could disagree with</span>
-          <textarea rows={3} value={value} onChange={(e) => setValue(e.target.value)} />
+          <span>Your {centre.toLowerCase()}, in one sentence someone could disagree with</span>
+          <textarea rows={3} value={value} onChange={(e) => setValue(e.target.value)} placeholder="We should launch in March" />
         </label>
         <div className="form-actions">
           <button type="button" className="btn" onClick={onClose}>
@@ -335,6 +339,209 @@ export function ThesisForm({
           </button>
           <button type="submit" className="btn pri">
             Save
+          </button>
+        </div>
+      </form>
+    </Modal>
+  );
+}
+
+/* ------------------------------------------------------- quick: a point */
+
+/** One line, and the point is on the sky. Its kind is "Mine": your own point. */
+export function QuickPointForm({
+  project,
+  under,
+  onSave,
+  onClose,
+}: {
+  project: Project;
+  /** Preset: the point the new one backs up. Empty: it backs up the big idea directly. */
+  under?: string;
+  onSave: (c: Claim, backsUp: string | null) => void;
+  onClose: () => void;
+}) {
+  const [text, setText] = useState('');
+  const [up, setUp] = useState(under ?? '');
+  const submit = (e: FormEvent) => {
+    e.preventDefault();
+    if (!text.trim()) return;
+    onSave(
+      { id: newId('c'), thesisId: project.thesis.id, text: text.trim(), label: '', type: 'MINE', restsOnClaimIds: [], sourceIds: [] },
+      up || null,
+    );
+  };
+  return (
+    <Modal title="Add a point" onClose={onClose}>
+      <form className="form" onSubmit={submit}>
+        <label>
+          <span>Your point</span>
+          <textarea required rows={2} value={text} onChange={(e) => setText(e.target.value)} placeholder="Customers keep asking for it" />
+        </label>
+        <label>
+          <span>It backs up</span>
+          <select value={up} onChange={(e) => setUp(e.target.value)}>
+            <option value="">Your big idea, directly</option>
+            {project.claims.map((c) => (
+              <option key={c.id} value={c.id}>
+                {claimName(c)}
+              </option>
+            ))}
+          </select>
+        </label>
+        <p className="fine">It starts hollow: nothing behind it yet. Add proof to it, or points under it.</p>
+        <div className="form-actions">
+          <button type="button" className="btn" onClick={onClose}>
+            Cancel
+          </button>
+          <button type="submit" className="btn pri" disabled={!text.trim()}>
+            Add point
+          </button>
+        </div>
+      </form>
+    </Modal>
+  );
+}
+
+/* -------------------------------------------------------- quick: proof */
+
+export function QuickProofForm({
+  project,
+  claimId,
+  onSave,
+  onClose,
+}: {
+  project: Project;
+  /** Preset: the point it backs up. */
+  claimId?: string;
+  onSave: (s: Source, backs: string[]) => void;
+  onClose: () => void;
+}) {
+  const [title, setTitle] = useState('');
+  const [url, setUrl] = useState('');
+  const [backs, setBacks] = useState(claimId ?? project.claims[0]?.id ?? '');
+  const [level, setLevel] = useState<ReadingLevel>('NOT_READ');
+  const submit = (e: FormEvent) => {
+    e.preventDefault();
+    if (!title.trim() || !backs) return;
+    onSave(
+      {
+        id: newId('s'),
+        title: title.trim(),
+        authors: '',
+        year: '',
+        doi: '',
+        citedAs: '',
+        url: url.trim(),
+        note: '',
+        readingLevel: level,
+        savedPassages: [],
+      },
+      [backs],
+    );
+  };
+  return (
+    <Modal title="Add proof" onClose={onClose}>
+      <form className="form" onSubmit={submit}>
+        <label>
+          <span>What is the proof?</span>
+          <input required value={title} onChange={(e) => setTitle(e.target.value)} placeholder="A report, a page, a conversation, a receipt…" />
+        </label>
+        <label>
+          <span>Link <i>(optional)</i></span>
+          <input value={url} onChange={(e) => setUrl(e.target.value)} type="url" />
+        </label>
+        <label>
+          <span>Which point does it back up?</span>
+          <select required value={backs} onChange={(e) => setBacks(e.target.value)}>
+            {project.claims.length === 0 && <option value="">Add a point first</option>}
+            {project.claims.map((c) => (
+              <option key={c.id} value={c.id}>
+                {claimName(c)}
+              </option>
+            ))}
+          </select>
+        </label>
+        <fieldset>
+          <legend>Have you read it?</legend>
+          <div className="segmented" role="group" aria-label="Have you read it?">
+            {READING_LEVELS.map((l) => (
+              <button key={l} type="button" className={level === l ? 'on' : ''} aria-pressed={level === l} onClick={() => setLevel(l)}>
+                {LEVEL_INFO[l].button}
+              </button>
+            ))}
+          </div>
+          <p className="fine">Only Part read or Read makes a point solid. An abstract does not count.</p>
+        </fieldset>
+        <div className="form-actions">
+          <button type="button" className="btn" onClick={onClose}>
+            Cancel
+          </button>
+          <button type="submit" className="btn pri" disabled={!title.trim() || !backs}>
+            Add proof
+          </button>
+        </div>
+      </form>
+    </Modal>
+  );
+}
+
+/* ---------------------------------------------------------------- notes */
+
+export function NoteForm({
+  project,
+  note,
+  claimId,
+  onSave,
+  onClose,
+}: {
+  project: Project;
+  /** Undefined to add a new note. */
+  note?: Note;
+  /** Preset: the point the note is on. */
+  claimId?: string;
+  onSave: (n: Note) => void;
+  onClose: () => void;
+}) {
+  const [draft, setDraft] = useState<Note>(
+    () => note ?? { id: newId('n'), claimId: claimId ?? project.claims[0]?.id ?? '', title: '', text: '', createdAt: new Date().toISOString() },
+  );
+  const ok = !!draft.claimId && !!(draft.title.trim() || draft.text.trim());
+  const submit = (e: FormEvent) => {
+    e.preventDefault();
+    if (ok) onSave({ ...draft, title: draft.title.trim(), text: draft.text.trim() });
+  };
+  return (
+    <Modal title={note ? 'Edit note' : 'Add a note'} onClose={onClose}>
+      <form className="form" onSubmit={submit}>
+        {!note && !claimId && (
+          <label>
+            <span>On which point?</span>
+            <select value={draft.claimId} onChange={(e) => setDraft({ ...draft, claimId: e.target.value })}>
+              {project.claims.length === 0 && <option value="">Add a point first</option>}
+              {project.claims.map((c) => (
+                <option key={c.id} value={c.id}>
+                  {claimName(c)}
+                </option>
+              ))}
+            </select>
+          </label>
+        )}
+        <label>
+          <span>Note title</span>
+          <input value={draft.title} onChange={(e) => setDraft({ ...draft, title: e.target.value })} placeholder="Ask Priya about this" />
+        </label>
+        <label>
+          <span>Note</span>
+          <textarea rows={4} value={draft.text} onChange={(e) => setDraft({ ...draft, text: e.target.value })} />
+        </label>
+        <p className="fine">Notes don’t make a point solid. Proof does.</p>
+        <div className="form-actions">
+          <button type="button" className="btn" onClick={onClose}>
+            Cancel
+          </button>
+          <button type="submit" className="btn pri" disabled={!ok}>
+            Save note
           </button>
         </div>
       </form>

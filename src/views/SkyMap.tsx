@@ -7,82 +7,40 @@
  * One set of pointer handlers serves mouse, touch and pen:
  *  - drag empty sky to pan (with momentum), wheel or pinch to zoom,
  *    double-tap empty sky to zoom in
- *  - tap a star to open it, tap empty sky to close the card
+ *  - tap a star to open it; tap empty sky to close the card, or, with no
+ *    card open, to add a point there
  *  - drag a star to move it. Moving a star changes its position only.
+ *  - drag from a star's edge handle to connect it to another star. The
+ *    starting point backs up the target and stays in place.
  */
 import { type KeyboardEvent, type PointerEvent, type ReactNode, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
-import { type ClaimState, type Project, type StarPosition, STATE_PLAIN, claimName, clip } from '../model';
+import { type CSSProperties } from 'react';
+import { type Project, type StarPosition, STATE_PLAIN, claimName, claimsAbove, clip } from '../model';
+import { CENTRE, layout } from '../layout';
 import { type Assessment } from '../rules';
+import { connectHintSeen, markConnectHintSeen } from '../store';
 
 type View = { x: number; y: number; k: number }; // screen = world * k + (x, y)
 
-const CENTRE = 500;
 const MIN_K = 0.12;
 const MAX_K = 5;
 const clampK = (k: number) => Math.min(MAX_K, Math.max(MIN_K, k));
 
 /** Room taken at the top by the floating pills and search box. */
 export function topInset(w: number): number {
-  if (w < 400) return 148; // search + menu, count, then tabs
-  if (w < 720) return 112; // search + menu, then count + tabs
-  if (w < 1100) return 120; // count + tabs, then search
-  return 72; // one row
+  if (w < 720) return 152; // search + menu, then the count, then the views
+  if (w < 1200) return 122; // count + views, then search
+  return 80; // one row
 }
+
+/** How near (in screen pixels) a dragged star must come to another star to connect. */
+const CONNECT_RANGE = 34;
 
 export function defaultView(w: number, h: number): View {
   const top = topInset(w);
   const availH = Math.max(160, h - top - 24);
   const k = Math.min(1.25, Math.max(0.2, Math.min(w - 24, availH) / 960));
   return { k, x: w / 2 - CENTRE * k, y: top + availH / 2 - CENTRE * k };
-}
-
-/* ---------------------------------------------------------------- layout */
-
-/**
- * A radial tree: claims directly under the thesis on the first ring, the
- * claims they rest on further out. A claim that two claims rest on is placed
- * once, under the first, and linked to both.
- */
-function layout(project: Project, topLevelIds: string[]): Map<string, StarPosition> {
-  const byId = new Map(project.claims.map((c) => [c.id, c]));
-  const children = new Map<string, string[]>();
-  const depth = new Map<string, number>();
-  const queue = topLevelIds.map((id) => ({ id, d: 1 }));
-  for (const id of topLevelIds) depth.set(id, 1);
-  while (queue.length) {
-    const { id, d } = queue.shift()!;
-    const kids: string[] = [];
-    for (const child of byId.get(id)?.restsOnClaimIds ?? []) {
-      if (depth.has(child)) continue;
-      depth.set(child, d + 1);
-      kids.push(child);
-      queue.push({ id: child, d: d + 1 });
-    }
-    children.set(id, kids);
-  }
-
-  const weight = new Map<string, number>();
-  const w = (id: string): number => {
-    if (!weight.has(id)) weight.set(id, Math.max(1, (children.get(id) ?? []).reduce((s, k) => s + w(k), 0)));
-    return weight.get(id)!;
-  };
-  const ring = Math.min(210, 400 / Math.max(1, ...depth.values()));
-
-  const placed = new Map<string, StarPosition>();
-  const place = (ids: string[], from: number, to: number) => {
-    const total = ids.reduce((s, id) => s + w(id), 0) || 1;
-    let at = from;
-    for (const id of ids) {
-      const span = ((to - from) * w(id)) / total;
-      const angle = at + span / 2;
-      const r = depth.get(id)! * ring;
-      placed.set(id, { x: CENTRE + r * Math.cos(angle), y: CENTRE + r * Math.sin(angle) });
-      place(children.get(id) ?? [], at, at + span);
-      at += span;
-    }
-  };
-  place(topLevelIds, -Math.PI / 2, (3 * Math.PI) / 2);
-  return placed;
 }
 
 /** Faint background stars, the same every time, spread well past the sky's edge. */
@@ -98,7 +56,7 @@ const DUST = Array.from({ length: 320 }, (_, i) => {
 
 type Gesture =
   | {
-      kind: 'pan' | 'star' | 'thesis';
+      kind: 'pan' | 'star' | 'connect' | 'thesis';
       id?: string;
       pointerType: string;
       sx: number;
@@ -133,12 +91,31 @@ export interface SkyMapProps {
   topExtra: number;
   /** Floats at the bottom-left, rising with the controls above a card on phones. */
   bottomLeft?: ReactNode;
+  /** Floats at the bottom centre (the + button), always above the card. */
+  bottomCentre?: ReactNode;
+  /** The words under the big idea star. */
+  idea: { kicker: string; text: string };
+  /** Points that just turned solid: a small gold burst. Keyed by when. */
+  bursts: Record<string, number>;
+  /** Links just made ("upper>lower"): they draw themselves in. */
+  newLinks: Record<string, number>;
+  /** Points just added: they pop in. */
+  born: Record<string, number>;
+  /** Where a point is about to be added, while its name is typed. */
+  pendingSpot: StarPosition | null;
   onSelect: (id: string | null) => void;
   onMoveStar: (id: string, p: StarPosition) => void;
+  /** A dragged point was dropped on another: from backs up to. */
+  onConnect: (fromId: string, toId: string) => void;
+  /** A tap on empty sky. Return true to show the "add here" ripple. */
+  onTapEmpty: (world: StarPosition, screen: { x: number; y: number }) => boolean;
+  /** The user started moving or zooming the sky. */
+  onViewGesture: () => void;
 }
 
 export function SkyMap(props: SkyMapProps) {
-  const { project, a, selectedId, previewChanged, highlight, flyTo, resetNonce, bottomInset, topExtra, bottomLeft, onSelect, onMoveStar } = props;
+  const { project, a, selectedId, previewChanged, highlight, flyTo, resetNonce, bottomInset, topExtra, bottomLeft, bottomCentre } = props;
+  const { idea, bursts, newLinks, born, pendingSpot, onSelect, onMoveStar, onConnect, onTapEmpty, onViewGesture } = props;
   const wrapRef = useRef<HTMLDivElement>(null);
   const svgRef = useRef<SVGSVGElement>(null);
   const [size, setSize] = useState({ w: 0, h: 0 });
@@ -150,7 +127,11 @@ export function SkyMap(props: SkyMapProps) {
   const pointers = useRef(new Map<number, { x: number; y: number }>());
   const lastTap = useRef<{ t: number; x: number; y: number } | null>(null);
   const [drag, setDrag] = useState<{ id: string; x: number; y: number } | null>(null);
+  /** While dragging a star: the star it would connect to if dropped now. */
+  const [connectTo, setConnectTo] = useState<string | null>(null);
   const [hover, setHover] = useState<string | null>(null);
+  const [showConnectHint, setShowConnectHint] = useState(() => !connectHintSeen());
+  const [ripple, setRipple] = useState<{ x: number; y: number; t: number } | null>(null);
 
   const setView = (v: View) => {
     viewRef.current = v;
@@ -185,7 +166,7 @@ export function SkyMap(props: SkyMapProps) {
   };
 
   /** Animate to a view, moving the point at the screen's centre in a straight line. */
-  const animateTo = (to: View, ms = 480) => {
+  const animateTo = (to: View, ms = 380) => {
     stopAnim();
     const from = viewRef.current;
     if (!from) return setView(to);
@@ -223,8 +204,14 @@ export function SkyMap(props: SkyMapProps) {
   /* ---------------------------------------------------------- positions */
 
   const base = useMemo(() => layout(project, a.topLevelIds), [project, a.topLevelIds]);
+  // The ripple shows once, briefly.
+  useEffect(() => {
+    if (!ripple) return;
+    const t = setTimeout(() => setRipple(null), 700);
+    return () => clearTimeout(t);
+  }, [ripple]);
   const worldPos = (id: string): StarPosition | undefined =>
-    drag?.id === id ? drag : (project.starPositions[id] ?? base.get(id));
+    drag?.id === id && gesture.current?.kind === 'star' ? drag : (project.starPositions[id] ?? base.get(id));
 
   const focusOn = (id: string) => {
     const v = viewRef.current;
@@ -236,33 +223,51 @@ export function SkyMap(props: SkyMapProps) {
   };
 
   useEffect(() => {
+    if (flyTo) movedForCard.current = null;
     if (flyTo) focusOn(flyTo.id);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [flyTo?.nonce]);
 
   useEffect(() => {
     if (!resetNonce || !w) return;
+    movedForCard.current = null;
     userMoved.current = false;
     animateTo(defaultView(w, h));
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [resetNonce]);
 
   // A star just opened, but hidden under the card or off screen: bring it into view.
+  // If the sky moved by itself to make room, closing the card moves it back,
+  // unless the user has moved the sky since.
   const ensured = useRef<string | null>(null);
+  const movedForCard = useRef<View | null>(null);
   useEffect(() => {
-    if (!selectedId || !bottomInset || ensured.current === selectedId) {
-      if (!selectedId) ensured.current = null;
+    if (!selectedId) {
+      ensured.current = null;
+      if (movedForCard.current) {
+        animateTo(movedForCard.current);
+        movedForCard.current = null;
+      }
       return;
     }
+    if (!bottomInset || ensured.current === selectedId) return;
     ensured.current = selectedId;
     const v = viewRef.current;
     const p = selectedId === 'thesis' ? { x: CENTRE, y: CENTRE } : worldPos(selectedId);
     if (!v || !p) return;
     const sx = p.x * v.k + v.x;
     const sy = p.y * v.k + v.y;
-    if (sy > h - bottomInset - 36 || sy < top + 20 || sx < 24 || sx > w - 24) focusOn(selectedId);
+    if (sy > h - bottomInset - 36 || sy < top + 20 || sx < 24 || sx > w - 24) {
+      if (!movedForCard.current) movedForCard.current = animTarget.current ?? v;
+      focusOn(selectedId);
+    }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [selectedId, bottomInset]);
+  /** The user moved the sky: it stays where they put it. */
+  const userGesture = () => {
+    movedForCard.current = null;
+    onViewGesture();
+  };
 
   /* wheel: zoom at the cursor. Native listener, so it can stop the page scrolling. */
   useEffect(() => {
@@ -271,6 +276,7 @@ export function SkyMap(props: SkyMapProps) {
       e.preventDefault();
       const r = svg.getBoundingClientRect();
       const factor = Math.exp(-e.deltaY * (e.ctrlKey ? 0.01 : 0.0016));
+      userGesture();
       zoomAt(e.clientX - r.left, e.clientY - r.top, factor, false);
     };
     svg.addEventListener('wheel', onWheel, { passive: false });
@@ -279,11 +285,11 @@ export function SkyMap(props: SkyMapProps) {
 
   /* ------------------------------------------------- state-change pulses */
 
-  const prevStates = useRef<Record<string, ClaimState>>({});
+  const prevStates = useRef<Record<string, string>>({});
   const [pulses, setPulses] = useState<Record<string, number>>({});
   useEffect(() => {
     const next: Record<string, number> = {};
-    const now: Record<string, ClaimState> = { thesis: a.thesis.state };
+    const now: Record<string, string> = { thesis: a.thesis.state };
     for (const c of project.claims) now[c.id] = a.byId[c.id].state;
     for (const [id, st] of Object.entries(now)) {
       if (prevStates.current[id] && prevStates.current[id] !== st) next[id] = performance.now();
@@ -316,15 +322,18 @@ export function SkyMap(props: SkyMapProps) {
         start: v,
       };
       setDrag(null);
+      setConnectTo(null);
+      userGesture();
       return;
     }
     if (pointers.current.size > 2) return;
 
     const target = e.target as Element;
     const starId = target.closest('[data-star]')?.getAttribute('data-star') ?? undefined;
+    const connecting = !!target.closest('[data-connect-handle]');
     const onThesis = !!target.closest('[data-thesis]');
     gesture.current = {
-      kind: starId ? 'star' : onThesis ? 'thesis' : 'pan',
+      kind: starId ? (connecting ? 'connect' : 'star') : onThesis ? 'thesis' : 'pan',
       id: starId,
       pointerType: e.pointerType,
       sx: p.x,
@@ -366,6 +375,11 @@ export function SkyMap(props: SkyMapProps) {
       if (Math.hypot(dx, dy) < (g.pointerType === 'mouse' ? 4 : 10)) return;
       g.moved = true;
       setHover(null);
+      if (g.kind === 'connect' && showConnectHint) {
+        setShowConnectHint(false);
+        markConnectHintSeen();
+      }
+      if (g.kind !== 'star') userGesture();
     }
     const now = performance.now();
     const dt = now - g.lastT;
@@ -379,6 +393,21 @@ export function SkyMap(props: SkyMapProps) {
 
     if (g.kind === 'star' && g.id && g.startWorld) {
       setDrag({ id: g.id, x: g.startWorld.x + dx / g.start.k, y: g.startWorld.y + dy / g.start.k });
+    } else if (g.kind === 'connect' && g.id) {
+      setDrag({ id: g.id, x: (p.x - g.start.x) / g.start.k, y: (p.y - g.start.y) / g.start.k });
+      let best: string | null = null;
+      let bestD = CONNECT_RANGE;
+      for (const c of project.claims) {
+        if (c.id === g.id) continue;
+        const q = worldPos(c.id);
+        if (!q) continue;
+        const d = Math.hypot(q.x * g.start.k + g.start.x - p.x, q.y * g.start.k + g.start.y - p.y);
+        if (d < bestD) {
+          bestD = d;
+          best = c.id;
+        }
+      }
+      setConnectTo(best);
     } else {
       userMoved.current = true;
       setView({ ...g.start, x: g.start.x + dx, y: g.start.y + dy });
@@ -413,30 +442,38 @@ export function SkyMap(props: SkyMapProps) {
     gesture.current = null;
     if (cancelled) {
       setDrag(null);
+      setConnectTo(null);
       return;
     }
     const p = local(e);
 
     if (!g.moved) {
       if (g.kind === 'star' && g.id) onSelect(selectedId === g.id ? null : g.id);
+      else if (g.kind === 'connect') return;
       else if (g.kind === 'thesis') onSelect(selectedId === 'thesis' ? null : 'thesis');
       else {
         const t = performance.now();
         const last = lastTap.current;
         if (last && t - last.t < 320 && Math.hypot(p.x - last.x, p.y - last.y) < 30) {
           lastTap.current = null;
+          setRipple(null);
+          userGesture();
           zoomAt(p.x, p.y, 2, true);
         } else {
           lastTap.current = { t, x: p.x, y: p.y };
-          onSelect(null);
+          const v = viewRef.current!;
+          const world = { x: Math.round(((p.x - v.x) / v.k) * 10) / 10, y: Math.round(((p.y - v.y) / v.k) * 10) / 10 };
+          if (onTapEmpty(world, p)) setRipple({ ...p, t });
         }
       }
       return;
     }
 
-    if (g.kind === 'star' && g.id && drag) {
-      onMoveStar(g.id, { x: Math.round(drag.x * 10) / 10, y: Math.round(drag.y * 10) / 10 });
+    if ((g.kind === 'star' || g.kind === 'connect') && g.id && drag) {
+      if (g.kind === 'connect') { if (connectTo) onConnect(g.id, connectTo); }
+      else onMoveStar(g.id, { x: Math.round(drag.x * 10) / 10, y: Math.round(drag.y * 10) / 10 });
       setDrag(null);
+      setConnectTo(null);
       return;
     }
     if (g.kind !== 'star' && performance.now() - g.lastT < 80 && Math.hypot(g.vx, g.vy) > 0.1) glide(g.vx, g.vy);
@@ -458,6 +495,20 @@ export function SkyMap(props: SkyMapProps) {
     } else if (e.key === 'Escape') onSelect(null);
   };
 
+  useEffect(() => {
+    const cancelConnect = (e: globalThis.KeyboardEvent) => {
+      if (e.key !== 'Escape' || gesture.current?.kind !== 'connect') return;
+      e.preventDefault();
+      e.stopPropagation();
+      gesture.current = null;
+      pointers.current.clear();
+      setDrag(null);
+      setConnectTo(null);
+    };
+    window.addEventListener('keydown', cancelConnect, true);
+    return () => window.removeEventListener('keydown', cancelConnect, true);
+  }, []);
+
   /* -------------------------------------------------------------- render */
 
   const v = view;
@@ -468,6 +519,19 @@ export function SkyMap(props: SkyMapProps) {
   const hoverPos = hovered && v ? toScreen(worldPos(hovered.id)!) : null;
   const narrow = w < 760;
   const controlsBottom = (narrow && bottomInset ? bottomInset : 0) + 16;
+
+  // Focus: a selected point, everything it supports up to the big idea, and
+  // the big idea stay bright; what it rests on stays half-bright; the rest dims.
+  const focus = useMemo(() => {
+    if (!selectedId || selectedId === 'thesis' || !project.claims.some((c) => c.id === selectedId)) return null;
+    const path = claimsAbove(project, selectedId);
+    path.add(selectedId);
+    const near = new Set(project.claims.find((c) => c.id === selectedId)!.restsOnClaimIds);
+    return { path, near };
+  }, [project, selectedId]);
+  const dimmed = (id: string) => !!focus && !focus.path.has(id) && !focus.near.has(id);
+  const now = performance.now();
+  const dragFrom = drag && gesture.current?.kind === 'connect' ? gesture.current.startWorld : undefined;
 
   return (
     <div className="map" ref={wrapRef}>
@@ -507,7 +571,7 @@ export function SkyMap(props: SkyMapProps) {
                   y1={thesisScreen.y}
                   x2={s.x}
                   y2={s.y}
-                  className={`link link-${a.byId[id].state.toLowerCase()}${selectedId === id || selectedId === 'thesis' ? ' lit' : ''}`}
+                  className={`link link-${a.byId[id].state.toLowerCase()}${focus?.path.has(id) || selectedId === 'thesis' ? ' lit' : ''}${focus && !focus.path.has(id) ? ' dim' : ''}`}
                 />
               );
             })}
@@ -525,10 +589,53 @@ export function SkyMap(props: SkyMapProps) {
                     y1={s.y}
                     x2={t.x}
                     y2={t.y}
-                    className={`link link-${a.byId[child].state.toLowerCase()}${selectedId === c.id || selectedId === child ? ' lit' : ''}`}
+                    className={`link link-${a.byId[child].state.toLowerCase()}${focus?.path.has(c.id) && focus.path.has(child) ? ' lit' : ''}${focus && !(focus.path.has(c.id) && (focus.path.has(child) || focus.near.has(child))) ? ' dim' : ''}`}
                   />
                 );
               }),
+            )}
+
+            {/* links just made draw themselves in */}
+            {Object.entries(newLinks).map(([key, t]) => {
+              if (now - t > 1500) return null;
+              const [up, down] = key.split('>');
+              if (!project.claims.find((c) => c.id === up)?.restsOnClaimIds.includes(down)) return null;
+              const p = worldPos(up);
+              const q = worldPos(down);
+              if (!p || !q) return null;
+              const s = toScreen(p);
+              const e = toScreen(q);
+              return <line key={`${key}-${t}`} x1={e.x} y1={e.y} x2={s.x} y2={s.y} pathLength={1} className="link-draw" data-testid={`new-link-${key}`} />;
+            })}
+
+            {/* while carrying a star: a glowing line from where it was, and to the star it would connect to */}
+            {drag && dragFrom && (() => {
+              const from = toScreen(dragFrom);
+              const at = toScreen(drag);
+              const target = connectTo ? worldPos(connectTo) : undefined;
+              return (
+                <g className="tether-group" aria-hidden="true">
+                  <line x1={from.x} y1={from.y} x2={at.x} y2={at.y} className={`tether${target ? ' faint' : ''}`} />
+                  {target && (() => {
+                    const t = toScreen(target);
+                    return <line x1={at.x} y1={at.y} x2={t.x} y2={t.y} className="tether hot" data-testid="tether-target" />;
+                  })()}
+                </g>
+              );
+            })()}
+
+            {/* where a point is about to be born */}
+            {pendingSpot && (() => {
+              const s = toScreen(pendingSpot);
+              return (
+                <g transform={`translate(${s.x} ${s.y})`} className="pending-spot" data-testid="pending-spot" aria-hidden="true">
+                  <circle r={14} />
+                  <circle r={4} className="pending-core" />
+                </g>
+              );
+            })()}
+            {ripple && now - ripple.t < 700 && (
+              <circle key={ripple.t} cx={ripple.x} cy={ripple.y} r={10} className="ripple" data-testid="ripple" aria-hidden="true" />
             )}
 
             {/* the thesis */}
@@ -540,7 +647,7 @@ export function SkyMap(props: SkyMapProps) {
               data-state={a.thesis.state}
               role="button"
               tabIndex={0}
-              aria-label={`The thesis: ${a.thesis.state}`}
+              aria-label={`${idea.kicker}: ${idea.text}`}
             >
               <circle r={34} className="hit" />
               <circle r={30} className="halo" />
@@ -548,27 +655,28 @@ export function SkyMap(props: SkyMapProps) {
               {selectedId === 'thesis' && <circle r={38} className="sel-ring" />}
               {highlight === 'thesis' && <circle r={44} className="tour-ring" />}
               {pulses.thesis && <circle key={pulses.thesis} r={20} className="pulse" />}
-              <text y={50} textAnchor="middle" className="thesis-label">
-                THESIS · {a.thesis.state}
-              </text>
             </g>
 
             {/* the claims */}
-            {project.claims.map((c) => {
+            {project.claims.map((c, i) => {
               const p = worldPos(c.id);
               if (!p) return null;
               const s = toScreen(p);
               const st = a.byId[c.id].state;
               const sel = selectedId === c.id;
               const below = s.y >= thesisScreen.y - 4;
+              const dim = dimmed(c.id) && !(drag?.id === c.id) && connectTo !== c.id;
+              const isNew = born[c.id] && now - born[c.id] < 1200;
               return (
                 <g
                   key={c.id}
-                  className={`star st-${st.toLowerCase()}${sel ? ' is-sel' : ''}${previewChanged.has(c.id) ? ' is-pv' : ''}${drag?.id === c.id ? ' is-drag' : ''}`}
+                  className={`star st-${st.toLowerCase()}${sel ? ' is-sel' : ''}${previewChanged.has(c.id) ? ' is-pv' : ''}${drag?.id === c.id ? ' is-drag' : ''}${dim ? ' is-dim' : ''}${focus?.near.has(c.id) ? ' is-near' : ''}${connectTo === c.id ? ' is-target' : ''}`}
                   transform={`translate(${s.x} ${s.y})`}
+                  style={{ '--d': `${(i * 0.61) % 3.6}s` } as CSSProperties}
                   data-star={c.id}
                   data-testid={`star-${c.id}`}
                   data-state={st}
+                  data-dim={dim ? '1' : undefined}
                   data-tour-target={highlight === c.id ? '' : undefined}
                   role="button"
                   tabIndex={0}
@@ -577,17 +685,42 @@ export function SkyMap(props: SkyMapProps) {
                   onPointerLeave={() => setHover((h) => (h === c.id ? null : h))}
                 >
                   <circle r={24} className="hit" />
-                  <circle r={16} className="glow" />
-                  <circle r={13} className="aura" />
-                  <circle r={8} className="body" />
-                  {sel && <circle r={19} className="sel-ring" />}
+                  <g className={`star-inner${isNew ? ' is-born' : ''}`}>
+                    <circle r={16} className="glow" />
+                    <circle r={13} className="aura" />
+                    <circle r={8} className="body" />
+                    {sel && <circle r={15} className="sel-ring" />}
+                  </g>
                   {previewChanged.has(c.id) && <circle r={17} className="pv-ring" />}
                   {highlight === c.id && <circle r={24} className="tour-ring" />}
+                  {connectTo === c.id && <circle r={22} className="target-ring" data-testid="connect-target" />}
                   {pulses[c.id] && <circle key={pulses[c.id]} r={10} className="pulse" data-testid={`pulse-${c.id}`} />}
+                  {bursts[c.id] && now - bursts[c.id] < 1500 && (
+                    <g key={bursts[c.id]} className="burst" data-testid={`burst-${c.id}`} aria-hidden="true">
+                      {Array.from({ length: 12 }, (_, j) => {
+                        const ang = (j / 12) * Math.PI * 2 + 0.2;
+                        const dist = 26 + (j % 3) * 8;
+                        return (
+                          <circle
+                            key={j}
+                            r={j % 2 ? 1.6 : 2.3}
+                            style={{ '--dx': `${Math.cos(ang) * dist}px`, '--dy': `${Math.sin(ang) * dist}px` } as CSSProperties}
+                          />
+                        );
+                      })}
+                    </g>
+                  )}
                   {(showLabels || sel || hover === c.id) && (
                     <text y={below ? 31 : -22} textAnchor="middle" className="label">
                       {clip(claimName(c), 30)}
                     </text>
+                  )}
+                  {(sel || hover === c.id) && (
+                    <g data-connect-handle="" className="connect-handle" transform="translate(22 -22)" aria-hidden="true">
+                      <circle r={16} className="connect-hit" />
+                      <circle r={8} className="connect-dot" />
+                      <path d="M-3 0h6m-3 -3v6" />
+                    </g>
                   )}
                 </g>
               );
@@ -614,22 +747,47 @@ export function SkyMap(props: SkyMapProps) {
         </div>
       )}
 
+      {showConnectHint && !highlight && !drag && (hovered || (selectedId && selectedId !== 'thesis')) && (
+        <p className="drag-hint connect-tip" style={{ bottom: bottomInset + 96 }}>Drag from the edge to connect</p>
+      )}
+
+      {v && (
+        <div className="idea-label" style={{ left: thesisScreen.x, top: thesisScreen.y + 36 }} data-testid="idea-label">
+          <span className="idea-kicker">{idea.kicker}</span>
+          <span className="idea-text">{idea.text}</span>
+        </div>
+      )}
+
+      {drag && (
+        <p className="drag-hint" role="status" data-testid="drag-hint">
+          {connectTo
+            ? `Let go to connect: “${clip(claimName(project.claims.find((c) => c.id === drag.id)!), 28)}” backs up “${clip(claimName(project.claims.find((c) => c.id === connectTo)!), 28)}”`
+            : gesture.current?.kind === 'connect' ? 'Drag from the edge to connect. Release on empty sky or press Esc to cancel.' : 'Moving the star only. Drag from its edge handle to connect.'}
+        </p>
+      )}
+
       {bottomLeft && (
         <div className="map-left" style={{ bottom: controlsBottom }}>
           {bottomLeft}
         </div>
       )}
 
+      {bottomCentre && (
+        <div className="map-centre" style={{ bottom: (bottomInset || 0) + 16 }}>
+          {bottomCentre}
+        </div>
+      )}
+
       <div className="map-controls" style={{ bottom: controlsBottom }}>
         <div className="zoom-pair">
-          <button type="button" aria-label="Zoom in" onClick={() => zoomAt(w / 2, visibleCentreY, 1.6, true)}>
+          <button type="button" aria-label="Zoom in" onClick={() => (userGesture(), zoomAt(w / 2, visibleCentreY, 1.6, true))}>
             +
           </button>
-          <button type="button" aria-label="Zoom out" onClick={() => zoomAt(w / 2, visibleCentreY, 1 / 1.6, true)}>
+          <button type="button" aria-label="Zoom out" onClick={() => (userGesture(), zoomAt(w / 2, visibleCentreY, 1 / 1.6, true))}>
             −
           </button>
         </div>
-        <button type="button" className="round" aria-label="Centre on thesis" title="Centre on thesis" onClick={() => focusOn('thesis')}>
+        <button type="button" className="round" aria-label="Centre on thesis" title="Centre on thesis" onClick={() => (userGesture(), focusOn('thesis'))}>
           <svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true">
             <path d="M12 3.5 13.4 10.6 20.5 12 13.4 13.4 12 20.5 10.6 13.4 3.5 12 10.6 10.6Z" fill="currentColor" />
           </svg>
@@ -638,6 +796,7 @@ export function SkyMap(props: SkyMapProps) {
           type="button"
           className="pill-btn"
           onClick={() => {
+            userGesture();
             userMoved.current = false;
             animateTo(defaultView(w, h));
           }}

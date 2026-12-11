@@ -3,18 +3,11 @@
  * screen. The phone item is in step2-phone.spec.ts.
  */
 import { type Locator, type Page, expect, test } from '@playwright/test';
-
-const START = '0 holds · 11 thin · 2 open';
+import { START, freshSample } from './helpers';
 const shot = (name: string) => ({ path: `test-results/shots/step2-${name}.png` });
 
-async function fresh(page: Page, { skipTour = true } = {}) {
-  page.on('dialog', (d) => d.accept());
-  await page.goto('/');
-  await page.evaluate(() => localStorage.clear());
-  await page.reload();
-  await expect(page.getByTestId('tour')).toBeVisible(); // a first visit starts the tour
-  if (skipTour) await page.getByRole('button', { name: 'Skip tour' }).click();
-}
+// Since Step 3 a first visit opens "pick your sky" (not the tour); close it to get the sample.
+const fresh = (page: Page) => freshSample(page);
 
 async function centre(l: Locator) {
   const b = (await l.locator('.hit').boundingBox())!;
@@ -41,7 +34,7 @@ test('1. open the sample, click a blue star: its card shows claim, type, state, 
   await expect(page.getByTestId('card-type')).toHaveText('MEASURED');
   await expect(page.getByTestId('card-state')).toContainText('THIN');
   await expect(page.getByTestId('card-source-s-govtech')).toContainText('GovTech n.d.');
-  await expect(page.getByTestId('card-next')).toContainText('Read GovTech n.d., at least the part you cite.');
+  await expect(page.getByTestId('card-next')).toContainText('Read GovTech n.d., at least the part you rely on.');
   await page.screenshot(shot('1-card'));
 
   // Another star switches the card; the thesis star opens the thesis card.
@@ -64,7 +57,7 @@ test('1. open the sample, click a blue star: its card shows claim, type, state, 
   await expect(page.getByRole('tooltip')).toContainText('THIN');
 
   // Search flies to a star and opens it.
-  await page.getByRole('combobox', { name: 'Search claims and sources' }).fill('psypost');
+  await page.getByRole('combobox', { name: 'Search points and proof' }).fill('psypost');
   await page.getByRole('option', { name: /PsyPost/ }).click();
   await expect(card.getByRole('heading', { level: 2 })).toHaveText('32.3% of 300 in psychology');
 });
@@ -86,7 +79,7 @@ test('2. mark its source Read in the card: the star turns gold with an animation
   await page.waitForTimeout(400);
   await page.screenshot(shot('2-mid-animation'));
 
-  await page.getByRole('navigation', { name: 'Views' }).getByRole('button', { name: 'Ledger' }).click();
+  await page.getByRole('navigation', { name: 'Views' }).getByRole('button', { name: 'What’s missing' }).click(); // the Ledger
   await expect(page.getByTestId('row-c-5518')).toHaveAttribute('data-state', 'HOLDS');
 });
 
@@ -187,32 +180,34 @@ test('5. zoom in, pan, Reset view: the sky returns to the default view', async (
   expect(Math.abs(back.y - p0.y)).toBeLessThan(1);
 });
 
-test('6. the 60-second tour guides a click and a Read, then undoes back to 0 · 11 · 2', async ({ page }) => {
-  await fresh(page, { skipTour: false });
+test('6. the tour guides a click and a Read, then undoes back to 0 · 11 · 2 (five steps since Step 3)', async ({ page }) => {
+  await fresh(page);
   const tour = page.getByTestId('tour');
   const count = page.getByTestId('count-top');
 
-  await expect(tour).toHaveAttribute('data-step', 'thesis');
-  await expect(tour).toContainText('This is your thesis. It’s OPEN because claims under it are open.');
+  await page.getByTestId('tour-pill').click();
+  await expect(tour).toHaveAttribute('data-step', 'idea');
   await expect(page.getByTestId('thesis-star').locator('.tour-ring')).toBeAttached();
   await page.screenshot(shot('6-tour-1'));
   await tour.getByRole('button', { name: 'Next' }).click();
+  await expect(tour).toHaveAttribute('data-step', 'colour');
+  await tour.getByRole('button', { name: 'Next' }).click();
 
   await expect(tour).toHaveAttribute('data-step', 'click');
-  await expect(tour).toContainText('Tap the glowing blue star'); // reworded in Step 2.1
+  await expect(tour).toContainText('Tap the glowing blue star');
   const target = page.locator('[data-tour-target]');
   await expect(target).toHaveAttribute('data-state', 'THIN');
   await page.screenshot(shot('6-tour-2'));
   await target.locator('.hit').click(); // the ring around it keeps pulsing, so aim at the star
 
   await expect(tour).toHaveAttribute('data-step', 'read');
-  await expect(tour).toContainText('Try marking its source as Read — watch it turn gold.');
+  await expect(tour).toContainText('Mark proof you read — watch it turn gold.');
   const readBtn = page.locator('.levels .tour-target');
   await expect(readBtn).toHaveText('Read');
   await page.screenshot(shot('6-tour-3'));
   await readBtn.click(); // the user really does it
 
-  await expect(tour).toHaveAttribute('data-step', 'done');
+  await expect(tour).toHaveAttribute('data-step', 'missing');
   await expect(page.getByTestId('star-c-5518')).toHaveAttribute('data-state', 'HOLDS');
   await expect(count).toHaveText('1 holds · 10 thin · 2 open');
   await page.screenshot(shot('6-tour-done'));
@@ -220,12 +215,12 @@ test('6. the 60-second tour guides a click and a Read, then undoes back to 0 · 
   await expect(tour).toBeHidden();
   await expect(count).toHaveText(START);
 
-  // Never again by itself, but "Take the tour" brings it back, and it can be skipped.
+  // Never by itself, but "Take the tour" in the menu brings it back, and it can be skipped.
   await page.reload();
   await expect(tour).toBeHidden();
   await page.getByRole('button', { name: 'Menu' }).click();
   await page.getByRole('menuitem', { name: 'Take the tour' }).click();
-  await expect(tour).toHaveAttribute('data-step', 'thesis');
+  await expect(tour).toHaveAttribute('data-step', 'idea');
   await tour.getByRole('button', { name: 'Skip tour' }).click();
   await expect(tour).toBeHidden();
 });
@@ -277,6 +272,7 @@ test('Step 2 export: the .json includes star positions, and importing brings the
 
   await page.getByRole('button', { name: 'Menu' }).click();
   await page.getByRole('menuitem', { name: 'Load the sample' }).click();
+  await page.getByRole('dialog', { name: 'Keep a copy of this sky?' }).getByRole('button', { name: 'Replace', exact: true }).click();
   await expect.poll(async () => (await centre(star)).x).not.toBeCloseTo(moved.x, 0);
   await page.getByTestId('open-file').setInputFiles(file);
   await expect.poll(async () => Math.round((await centre(star)).x)).toBe(Math.round(moved.x));

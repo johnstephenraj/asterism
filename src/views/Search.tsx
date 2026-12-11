@@ -73,8 +73,8 @@ export function SkySearch({
         ref={input}
         type="search"
         value={q}
-        placeholder="Search claims and sources"
-        aria-label="Search claims and sources"
+        placeholder="Search points and proof"
+        aria-label="Search points and proof"
         role="combobox"
         aria-expanded={showList}
         aria-controls="search-results"

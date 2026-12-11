@@ -10,7 +10,7 @@ const cl = (id: string, type: Claim['type'], sourceIds: string[] = [], restsOnCl
   id, thesisId: 't', text: id, label: '', type, sourceIds, restsOnClaimIds,
 });
 const proj = (claims: Claim[], sources: Source[]): Project => ({
-  version: 1, thesis: { id: 't', title: 'T', createdAt: '' }, claims, sources, starPositions: {},
+  version: 1, thesis: { id: 't', title: 'T', createdAt: '' }, claims, sources, starPositions: {}, notes: [], template: 'thesis',
 });
 const setLevel = (p: Project, id: string, level: Source['readingLevel']): Project => ({
   ...p, sources: p.sources.map((s) => (s.id === id ? { ...s, readingLevel: level } : s)),
@@ -85,7 +85,7 @@ describe('rules', () => {
   it('next step for a thin MINE claim names the unread source most claims under it wait on', () => {
     const p = sampleProject();
     expect(nextStep(p, assess(p), 'c-fab').sourceId).toBeDefined();
-    expect(nextStep(p, assess(p), 'c-scale').text).toBe('Add a source behind it.');
+    expect(nextStep(p, assess(p), 'c-scale').text).toBe('Add proof behind it.');
   });
 });
 
@@ -122,9 +122,9 @@ describe('Step 2: star positions and the thesis card', () => {
   it('the thesis card uses the same next-step logic', () => {
     const p = sampleProject();
     expect(thesisNextStep(p, assess(p)).text).toMatch(/^Under it: read /);
-    expect(thesisNextStep(proj([], []), assess(proj([], []))).text).toBe('Add the first claim your thesis rests on.');
+    expect(thesisNextStep(proj([], []), assess(proj([], []))).text).toBe('Add the first point your big idea rests on.');
     const holds = proj([cl('a', 'STATED', ['s'])], [src('s', 'READ')]);
-    expect(thesisNextStep(holds, assess(holds)).text).toBe('Nothing needed: the thesis holds.');
+    expect(thesisNextStep(holds, assess(holds)).text).toBe('Nothing needed: it holds.');
   });
 });
 
@@ -132,11 +132,11 @@ describe('Step 2.1: plain words', () => {
   it('each state leads with the same plain words, every time', () => {
     expect(STATE_PLAIN).toEqual({
       HOLDS: 'You can stand behind this',
-      THIN: 'Needs reading',
+      THIN: 'Needs proof',
       OPEN: 'Nothing behind this yet',
     });
     const a = assess(sampleProject());
-    expect(STATE_PLAIN[a.byId['c-5518'].state]).toBe('Needs reading');
+    expect(STATE_PLAIN[a.byId['c-5518'].state]).toBe('Needs proof');
     expect(STATE_PLAIN[a.byId['c-record'].state]).toBe('Nothing behind this yet');
   });
 });

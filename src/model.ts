@@ -52,6 +52,31 @@ export interface Source {
   savedPassages: SavedPassage[];
 }
 
+/**
+ * A note on a point: anything the writer wants to remember about it. A note
+ * never changes a state. Only proof that has been read makes a point solid.
+ */
+export interface Note {
+  id: string;
+  claimId: string;
+  title: string;
+  text: string;
+  createdAt: string;
+}
+
+/** The kind of sky, chosen from the starter templates. It changes words only, never rules. */
+export const TEMPLATES = ['thesis', 'work', 'business', 'hobby', 'topic', 'blank'] as const;
+export type TemplateId = (typeof TEMPLATES)[number];
+
+export const TEMPLATE_INFO: Record<TemplateId, { name: string; centre: string; example: string }> = {
+  thesis: { name: 'Thesis', centre: 'Thesis', example: 'Short videos are changing how students study' },
+  work: { name: 'Work decision', centre: 'Decision', example: 'We should launch in March' },
+  business: { name: 'Business idea', centre: 'Idea', example: 'People will pay for this' },
+  hobby: { name: 'Learn a hobby', centre: 'Goal', example: 'I can learn guitar in 90 days' },
+  topic: { name: 'Book or topic', centre: 'Topic', example: 'The printing press changed Europe fast' },
+  blank: { name: 'Start blank', centre: 'Big idea', example: 'Your own big idea, from scratch' },
+};
+
 /** Where a star sits in the sky, in sky coordinates (the thesis is at 500, 500). */
 export interface StarPosition {
   x: number;
@@ -69,6 +94,10 @@ export interface Project {
    * sit where the automatic layout puts them.
    */
   starPositions: Record<string, StarPosition>;
+  /** Notes on points. Files from before Step 3 have none. */
+  notes: Note[];
+  /** Which starter sky this began as. Files from before Step 3 are theses. */
+  template: TemplateId;
 }
 
 export const TYPE_INFO: Record<ClaimType, { name: string; gloss: string }> = {
@@ -76,7 +105,7 @@ export const TYPE_INFO: Record<ClaimType, { name: string; gloss: string }> = {
   MEASURED: { name: 'Measured', gloss: 'A study reports a result and how it was obtained.' },
   STATED: { name: 'Stated', gloss: 'An author says so. A report, not a measurement.' },
   DEBATED: { name: 'Debated', gloss: 'Careful sources disagree.' },
-  MINE: { name: 'Mine', gloss: 'Your own argument. It rests on other claims.' },
+  MINE: { name: 'Mine', gloss: 'Your own point. It rests on other points, or on proof.' },
 };
 
 export const LEVEL_INFO: Record<ReadingLevel, { name: string; button: string }> = {
@@ -87,16 +116,23 @@ export const LEVEL_INFO: Record<ReadingLevel, { name: string; button: string }> 
 };
 
 export const STATE_INFO: Record<ClaimState, { name: string; gloss: string }> = {
-  HOLDS: { name: 'Holds', gloss: 'Backed by a source you read, and nothing under it is weak.' },
-  THIN: { name: 'Thin', gloss: 'Backed, but by something not read, only an abstract, or a weaker claim.' },
+  HOLDS: { name: 'Holds', gloss: 'Backed by proof you have read, and nothing under it is weak.' },
+  THIN: { name: 'Thin', gloss: 'Backed, but by proof not read yet (an abstract does not count), or by a weaker point.' },
   OPEN: { name: 'Open', gloss: 'Nothing behind it yet.' },
 };
 
 /** What each state means for the writer, in plain words. The card leads with these. */
 export const STATE_PLAIN: Record<ClaimState, string> = {
   HOLDS: 'You can stand behind this',
-  THIN: 'Needs reading',
+  THIN: 'Needs proof',
   OPEN: 'Nothing behind this yet',
+};
+
+/** The legend's short words for each colour. */
+export const STATE_SHORT: Record<ClaimState, string> = {
+  HOLDS: 'Solid',
+  THIN: 'Needs proof',
+  OPEN: 'Guess',
 };
 
 /** Part read and read count as read. Abstract counts as not read. */
@@ -112,13 +148,15 @@ export function newId(prefix: string): string {
   return `${prefix}-${random}`;
 }
 
-export function emptyProject(title = ''): Project {
+export function emptyProject(title = '', template: TemplateId = 'blank'): Project {
   return {
     version: 1,
     thesis: { id: newId('t'), title, createdAt: new Date().toISOString() },
     claims: [],
     sources: [],
     starPositions: {},
+    notes: [],
+    template,
   };
 }
 
@@ -132,7 +170,7 @@ export function clip(text: string, max: number): string {
 }
 
 export function claimName(claim: Claim): string {
-  return claim.label.trim() || clip(claim.text, 40) || 'Untitled claim';
+  return claim.label.trim() || clip(claim.text, 40) || 'Untitled point';
 }
 
 /** A short name for a source: how it is cited, else first author and year, else its title. */
@@ -142,7 +180,7 @@ export function sourceName(source: Source): string {
   const surname = first.includes(',') ? first.split(',')[0].trim() : first;
   const year = source.year.trim() || 'n.d.';
   if (surname) return `${surname} ${year}`;
-  return clip(source.title, 36) || 'Unnamed source';
+  return clip(source.title, 36) || 'Unnamed proof';
 }
 
 /* ------------------------------------------------------------ validation */
@@ -241,7 +279,22 @@ export function normalizeProject(raw: unknown): Project {
     }
   }
 
-  return { version: 1, thesis, claims, sources, starPositions };
+  // Notes: only on points that exist, and only with something written.
+  const notes: Note[] = [];
+  const noteIds = new Set<string>();
+  if (Array.isArray(raw.notes)) {
+    for (const n of raw.notes) {
+      if (!isObject(n) || !claimIds.has(str(n.claimId))) continue;
+      if (!str(n.title).trim() && !str(n.text).trim()) continue;
+      let id = str(n.id);
+      if (!id || noteIds.has(id)) id = newId('n');
+      noteIds.add(id);
+      notes.push({ id, claimId: str(n.claimId), title: str(n.title), text: str(n.text), createdAt: str(n.createdAt) || thesis.createdAt });
+    }
+  }
+  const template: TemplateId = TEMPLATES.includes(raw.template as TemplateId) ? (raw.template as TemplateId) : 'thesis';
+
+  return { version: 1, thesis, claims, sources, starPositions, notes, template };
 }
 
 /** Drops any "rests on" link that would make a claim rest on itself. First come, first kept. */

@@ -146,12 +146,13 @@ test('3 on a phone: welcome fits, a template in one tap, tap to add, touch-drag 
 test('3 on phones 360–412 wide: nothing overlaps; the big idea shows; + stays clear of the card', async ({ page }) => {
   await firstVisit(page);
   await page.getByTestId('welcome').getByRole('button', { name: 'Close and look around' }).tap();
-  const top = ['[data-testid="count-pill"]', '.search input', 'nav.tabs', '.menu-btn'];
+  const top = ['[data-testid="count-pill"]', '[data-testid="new-sky"]', '.search input', 'nav.tabs', '.menu-btn'];
   const bottom = ['[data-testid="legend"]', '.legend-limit', '[data-testid="tour-pill"]', '[data-testid="plus"]', '.map-controls', '[data-testid="idea-label"]'];
   for (const w of [360, 375, 390, 412]) {
     await page.setViewportSize({ width: w, height: 844 });
     await page.waitForTimeout(200);
     await expect(page.locator('.legend-limit')).toBeVisible();
+    await expect(page.getByTestId('new-sky')).toBeInViewport({ ratio: 1 }); // Step 3.2: the way back to the templates
     noOverlap(await boxOf(page, [...top, ...bottom]), w, `at ${w}px`);
     await expect(page.getByTestId('idea-label')).toBeInViewport();
     if (w === 390) await page.screenshot(shot('390'));

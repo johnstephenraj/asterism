@@ -54,14 +54,18 @@ export function TourBubble({
         <>
           <p className="tour-text">Colour is honesty.</p>
           <ul className="tour-legend">
+            {/* one line of words per colour, so a long one wraps under itself, in reading order */}
             <li>
-              <i className="lg lg-holds" /> <b>Gold</b> is backed by proof you marked read. Asterism does not check whether the proof is true or credible — you do.
+              <i className="lg lg-holds" />
+              <span><b>Gold</b> is backed by proof you marked read. Asterism does not check whether the proof is true or credible — you do.</span>
             </li>
             <li>
-              <i className="lg lg-thin" /> <b>Blue</b> {STATE_SHORT.THIN.toLowerCase()}: there is proof, not read yet.
+              <i className="lg lg-thin" />
+              <span><b>Blue</b> {STATE_SHORT.THIN.toLowerCase()}: there is proof, not read yet.</span>
             </li>
             <li>
-              <i className="lg lg-open" /> <b>Hollow</b> is just a {STATE_SHORT.OPEN.toLowerCase()} so far.
+              <i className="lg lg-open" />
+              <span><b>Hollow</b> is just a {STATE_SHORT.OPEN.toLowerCase()} so far.</span>
             </li>
           </ul>
         </>

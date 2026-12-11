@@ -763,3 +763,87 @@ mark.fine { border-color: var(--gold); background: #f3d58a14; }
   .app.has-card .plus-menu { left: auto; right: 0; transform: none; animation: none; }
 }
 @media (max-width: 720px) { .add-here.below { transform: none; } }
+
+/* ==================================================================
+   Step 3.2: polish. A visible way back to the templates, solid
+   dialogs, the handle beside its star, the card's next step first,
+   the tour, and the + among the names.
+   ================================================================== */
+
+/* ---- top-left on the Sky: the count, then "New sky" */
+.top-left { display: contents; }
+.on-sky .top-left { position: fixed; top: 12px; left: 14px; display: flex; align-items: center; gap: 8px; max-width: calc(100vw - 28px); }
+.on-sky .top-left .count-pill { position: static; }
+.new-sky-pill { display: inline-flex; align-items: center; gap: 7px; flex: none; height: 36px; padding: 0 13px; border-radius: 99px; font: 400 12px var(--mono); letter-spacing: .01em; color: var(--ink-2); white-space: nowrap; cursor: pointer; background: var(--glass); border: 1px solid var(--line); backdrop-filter: blur(14px) saturate(1.15); -webkit-backdrop-filter: blur(14px) saturate(1.15); box-shadow: var(--shadow); transition: color .15s, border-color .15s, box-shadow .15s; }
+.new-sky-pill svg { fill: none; stroke: currentColor; stroke-width: 1.3; flex: none; }
+.new-sky-pill:hover, .new-sky-pill:focus-visible { color: var(--hot); border-color: var(--line-hi); box-shadow: var(--glow); }
+@media (max-width: 720px) {
+  .on-sky .top-left { top: 62px; left: 10px; max-width: calc(100vw - 20px); gap: 6px; }
+  .new-sky-pill { height: 34px; padding: 0 11px; font-size: 11px; gap: 6px; }
+}
+@media (max-width: 379px) {
+  .new-sky-pill { padding: 0 10px; }
+  .new-sky-pill svg { display: none; }
+}
+
+/* ---- solid dialogs: the sky is only a faint glow behind, never words */
+.welcome { background: rgba(10, 11, 20, .965); backdrop-filter: blur(28px) saturate(1.2); -webkit-backdrop-filter: blur(28px) saturate(1.2); }
+.tpl-card { background: rgba(20, 21, 34, .94); }
+.tpl-card:hover, .tpl-card:focus-visible { background: rgba(34, 32, 36, .96); }
+.welcome-example, .welcome-limit { background: rgba(243, 213, 138, .03); }
+.tour { background: rgba(11, 12, 22, .955); backdrop-filter: blur(24px) saturate(1.2); -webkit-backdrop-filter: blur(24px) saturate(1.2); }
+.sheet { background: rgba(9, 10, 18, .965); backdrop-filter: blur(24px) saturate(1.2); -webkit-backdrop-filter: blur(24px) saturate(1.2); }
+.plus-menu, .add-here { background: rgba(14, 15, 26, .97); backdrop-filter: blur(24px) saturate(1.2); -webkit-backdrop-filter: blur(24px) saturate(1.2); }
+.menu, .search-results { background: rgba(9, 10, 18, .965); backdrop-filter: blur(24px); -webkit-backdrop-filter: blur(24px); }
+.modal { background: rgba(12, 13, 22, .975); }
+.tooltip { background: rgba(9, 10, 18, .94); }
+.toast, .drag-hint { background: rgba(9, 10, 18, .9); }
+
+/* the welcome grows with its words and scrolls inside the scrim; the
+   footer line sits inside the panel, under its own rule */
+.welcome-scrim { display: flex; flex-direction: column; align-items: center; }
+.welcome { flex: none; margin: auto 0; }
+.tpl-grid li { display: flex; }
+.tpl-card { height: auto; flex: 1; }
+.welcome-fine { margin: 18px 0 0; padding-top: 12px; border-top: 1px solid var(--line); }
+
+/* ---- the card: the next step first, the state under it, smaller */
+.next-box.next-lead { margin: 8px 0 12px; border-color: var(--line-hi); }
+.next-lead p { font-size: 17px; color: var(--hot); }
+.next-lead .next-action { margin-top: 10px; }
+.card-lead.secondary { margin: 0 0 6px; padding-right: 0; font: 500 15px/1.3 var(--serif); text-shadow: none; }
+
+/* ---- the tour: each colour's words wrap under themselves */
+.tour-legend li { display: grid; grid-template-columns: 10px minmax(0, 1fr); column-gap: 10px; align-items: start; }
+.tour-legend li .lg { justify-self: center; margin-top: .45em; }
+
+/* ---- the + among the names: a name next to it fades rather than being cut */
+.label.near-plus { opacity: .16; }
+.label { transition: opacity .2s ease; }
+
+/* one notice at a time at the bottom: a toast hides the first-time hint,
+   and the Add menu hides the toasts while it is open */
+.app:has(.notices .toast) .connect-tip { opacity: 0; }
+.app:has(.plus-menu) .notices .toast:not(.conn-toast) { opacity: 0; pointer-events: none; }
+.app:has(.plus-menu) .notices .toast:not(.conn-toast) button { pointer-events: none; }
+/* 721–859px wide: the views use their short names, so "New sky" fits beside the count */
+@media (min-width: 721px) and (max-width: 859px) {
+  .on-sky .t-long { display: none; }
+  .on-sky .t-short { display: inline; }
+  .on-sky .tabs button { padding: 4px 9px; }
+}
+
+/* Step 3.2 fix pass: New sky stays during a preview and the tour. In a preview the
+   longer count (real → preview) takes two lines on wide screens, and at tablet
+   widths the pill keeps only its icon, so nothing at the top overlaps. */
+@media (min-width: 721px) {
+  .is-previewing .count-line .pv-to { display: block; }
+  .is-previewing.on-sky .count-pill { padding-top: 2px; padding-bottom: 2px; }
+  .is-previewing .count-lines { line-height: 1.15; }
+}
+@media (min-width: 721px) and (max-width: 1023px) {
+  .is-previewing .new-sky-pill { width: 36px; padding: 0; justify-content: center; }
+  .is-previewing .new-sky-pill span { display: none; }
+}
+.idea-label { transition: opacity .2s; }
+.idea-label.near-plus { opacity: .16; }

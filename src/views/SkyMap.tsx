@@ -111,10 +111,12 @@ export interface SkyMapProps {
   onTapEmpty: (world: StarPosition, screen: { x: number; y: number }) => boolean;
   /** The user started moving or zooming the sky. */
   onViewGesture: () => void;
+  /** Keep first-time hints back (the tour is talking). */
+  quiet?: boolean;
 }
 
 export function SkyMap(props: SkyMapProps) {
-  const { project, a, selectedId, previewChanged, highlight, flyTo, resetNonce, bottomInset, topExtra, bottomLeft, bottomCentre } = props;
+  const { project, a, selectedId, previewChanged, highlight, flyTo, resetNonce, bottomInset, topExtra, bottomLeft, bottomCentre, quiet } = props;
   const { idea, bursts, newLinks, born, pendingSpot, onSelect, onMoveStar, onConnect, onTapEmpty, onViewGesture } = props;
   const wrapRef = useRef<HTMLDivElement>(null);
   const svgRef = useRef<SVGSVGElement>(null);
@@ -153,7 +155,36 @@ export function SkyMap(props: SkyMapProps) {
 
   const { w, h } = size;
   const top = topInset(w) + topExtra;
-  const visibleCentreY = (top + (h - bottomInset)) / 2;
+  // With a card open on a wide screen the big + sits just above the card,
+  // at the bottom centre: keep a star that flies into view clear of it.
+  const plusClear = bottomInset && w >= 760 ? 84 : 0;
+  const visibleCentreY = (top + (h - bottomInset - plusClear)) / 2;
+
+  // Where the big + is (with its glow). On phones with a card open it sits at
+  // the right, just above the card; otherwise at the bottom centre.
+  const narrow = w < 760;
+  const plusSize = narrow && bottomInset ? 46 : narrow ? 56 : 60;
+  const plusCx = narrow && bottomInset ? w - 14 - plusSize / 2 : w / 2;
+  const plusCy = h - ((bottomInset || 0) + 16) - plusSize / 2;
+  const plusR = plusSize / 2 + 6;
+  /** Does a box (centre, half sizes) touch the + zone? */
+  const hitsPlus = (x: number, y: number, hw: number, hh: number) =>
+    Math.abs(x - plusCx) < plusR + hw && Math.abs(y - plusCy) < plusR + hh;
+  /** Which side of a star its connect handle goes: right, unless that is off screen or under the +. */
+  const handleDx = (sx: number, sy: number) => (sx + 38 + 16 > w - 4 || hitsPlus(sx + 38, sy, 16, 16) ? -38 : 38);
+  /** A selected star, its handle and its name all on screen and clear of the +. */
+  const selectionClear = (id: string, sx: number, sy: number) => {
+    const c = project.claims.find((x) => x.id === id);
+    const half = c ? clip(claimName(c), 30).length * 3.6 : 60;
+    const dx = handleDx(sx, sy);
+    const ly = sy + (sy >= thesisY() - 4 ? 31 : -22);
+    return (
+      sx - half >= 4 && sx + half <= w - 4 &&
+      sx + dx - 16 >= 0 && sx + dx + 16 <= w &&
+      !hitsPlus(sx + dx, sy, 16, 16) && !hitsPlus(sx, sy, 16, 16) && !hitsPlus(sx, ly - 5, half, 9)
+    );
+  };
+  const thesisY = () => (viewRef.current ? CENTRE * viewRef.current.k + viewRef.current.y : 0);
 
   /* ------------------------------------------------------------ motion */
 
@@ -257,7 +288,7 @@ export function SkyMap(props: SkyMapProps) {
     if (!v || !p) return;
     const sx = p.x * v.k + v.x;
     const sy = p.y * v.k + v.y;
-    if (sy > h - bottomInset - 36 || sy < top + 20 || sx < 24 || sx > w - 24) {
+    if (sy > h - bottomInset - plusClear - 36 || sy < top + 20 || sx < 24 || sx > w - 24 || (selectedId !== 'thesis' && !selectionClear(selectedId, sx, sy))) {
       if (!movedForCard.current) movedForCard.current = animTarget.current ?? v;
       focusOn(selectedId);
     }
@@ -512,13 +543,40 @@ export function SkyMap(props: SkyMapProps) {
   /* -------------------------------------------------------------- render */
 
   const v = view;
+  // The big idea's line fades, like a star name, where the + or the bottom-left
+  // controls would cover it, instead of being cut mid-word.
+  const ideaRef = useRef<HTMLDivElement>(null);
+  const leftRef = useRef<HTMLDivElement>(null);
+  const centreRef = useRef<HTMLDivElement>(null);
+  const [ideaCovered, setIdeaCovered] = useState(false);
+  useLayoutEffect(() => {
+    const idea = ideaRef.current?.getBoundingClientRect();
+    let covered = false;
+    if (idea) {
+      const blockers = [
+        ...(centreRef.current ? [...centreRef.current.querySelectorAll('.plus-btn')] : []),
+        ...(leftRef.current ? [...leftRef.current.children] : []),
+      ];
+      covered = blockers.some((el) => {
+        const r = el.getBoundingClientRect();
+        return r.width > 0 && idea.left < r.right && r.left < idea.right && idea.top < r.bottom && r.top < idea.bottom;
+      });
+    }
+    if (covered !== ideaCovered) setIdeaCovered(covered);
+  });
+
   const toScreen = (p: StarPosition) => ({ x: p.x * v!.k + v!.x, y: p.y * v!.k + v!.y });
   const showLabels = !!v && v.k >= 0.55;
   const thesisScreen = v ? toScreen({ x: CENTRE, y: CENTRE }) : { x: 0, y: 0 };
   const hovered = hover ? project.claims.find((c) => c.id === hover) : undefined;
   const hoverPos = hovered && v ? toScreen(worldPos(hovered.id)!) : null;
-  const narrow = w < 760;
   const controlsBottom = (narrow && bottomInset ? bottomInset : 0) + 16;
+
+  // Star names next to the + fade instead of being covered mid-word.
+  const nearPlus = (x: number, y: number, text: string) => {
+    const half = text.length * 3.6;
+    return x + half > plusCx - plusR && x - half < plusCx + plusR && y + 4 > plusCy - plusR && y - 12 < plusCy + plusR;
+  };
 
   // Focus: a selected point, everything it supports up to the big idea, and
   // the big idea stay bright; what it rests on stays half-bright; the rest dims.
@@ -710,13 +768,18 @@ export function SkyMap(props: SkyMapProps) {
                       })}
                     </g>
                   )}
-                  {(showLabels || sel || hover === c.id) && (
-                    <text y={below ? 31 : -22} textAnchor="middle" className="label">
-                      {clip(claimName(c), 30)}
-                    </text>
-                  )}
+                  {(showLabels || sel || hover === c.id) && (() => {
+                    const ly = below ? 31 : -22;
+                    const name = clip(claimName(c), 30);
+                    return (
+                      <text y={ly} textAnchor="middle" className={`label${!sel && nearPlus(s.x, s.y + ly, name) ? ' near-plus' : ''}`}>
+                        {name}
+                      </text>
+                    );
+                  })()}
                   {(sel || hover === c.id) && (
-                    <g data-connect-handle="" className="connect-handle" transform="translate(22 -22)" aria-hidden="true">
+                    // Beside the star, level with it: names sit above or below, so both stay readable.
+                    <g data-connect-handle="" className="connect-handle" transform={`translate(${handleDx(s.x, s.y)} 0)`} aria-hidden="true">
                       <circle r={16} className="connect-hit" />
                       <circle r={8} className="connect-dot" />
                       <path d="M-3 0h6m-3 -3v6" />
@@ -747,12 +810,12 @@ export function SkyMap(props: SkyMapProps) {
         </div>
       )}
 
-      {showConnectHint && !highlight && !drag && (hovered || (selectedId && selectedId !== 'thesis')) && (
+      {showConnectHint && !quiet && !highlight && !drag && (hovered || (selectedId && selectedId !== 'thesis')) && (
         <p className="drag-hint connect-tip" style={{ bottom: bottomInset + 96 }}>Drag from the edge to connect</p>
       )}
 
       {v && (
-        <div className="idea-label" style={{ left: thesisScreen.x, top: thesisScreen.y + 36 }} data-testid="idea-label">
+        <div ref={ideaRef} className={`idea-label${ideaCovered ? ' near-plus' : ''}`} style={{ left: thesisScreen.x, top: thesisScreen.y + 36 }} data-testid="idea-label">
           <span className="idea-kicker">{idea.kicker}</span>
           <span className="idea-text">{idea.text}</span>
         </div>
@@ -767,13 +830,13 @@ export function SkyMap(props: SkyMapProps) {
       )}
 
       {bottomLeft && (
-        <div className="map-left" style={{ bottom: controlsBottom }}>
+        <div ref={leftRef} className="map-left" style={{ bottom: controlsBottom }}>
           {bottomLeft}
         </div>
       )}
 
       {bottomCentre && (
-        <div className="map-centre" style={{ bottom: (bottomInset || 0) + 16 }}>
+        <div ref={centreRef} className="map-centre" style={{ bottom: (bottomInset || 0) + 16 }}>
           {bottomCentre}
         </div>
       )}

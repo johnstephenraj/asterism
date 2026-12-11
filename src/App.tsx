@@ -115,6 +115,10 @@ export default function App() {
   const [flash, setFlash] = useState<{ text: string; t: number } | null>(null);
   const [tour, setTour] = useState<Tour | null>(null);
   const [welcomeOpen, setWelcomeOpen] = useState(() => !welcomeSeen());
+  /** "start": the three first choices; "choose": straight to the templates (the New sky pill). */
+  const [welcomeMode, setWelcomeMode] = useState<'start' | 'choose'>('start');
+  /** What opened the welcome, so closing it (or cancelling a replace) puts focus back there. */
+  const welcomeFrom = useRef<HTMLElement | null>(null);
   const [pendingReplace, setPendingReplace] = useState<null | (() => void)>(null);
   const [legendOpen, setLegendOpen] = useState(legendShown);
   const [addHere, setAddHere] = useState<{ world: StarPosition; screen: { x: number; y: number } } | null>(null);
@@ -170,7 +174,10 @@ export default function App() {
       const t = performance.now();
       setBursts((b) => ({ ...b, ...Object.fromEntries(turned.map((c) => [c.id, t])) }));
     }
+    // In the tour, step 5's bubble says it already; a second notice would cover the tour.
+    if (tour && tour.step !== 'explore') return;
     say(turned.length === 1 ? 'That point holds now.' : `${turned.length} points hold now.`);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [a, project, epoch]);
 
   /* ---------------------------------------------------------- selection */
@@ -383,12 +390,27 @@ export default function App() {
     clearTourSnapshot();
   }, []);
 
+  // Step 5: once the card has gone, centre the gold star in the open sky.
+  const flyAfterCard = useRef<string | null>(null);
+  useEffect(() => {
+    if (!flyAfterCard.current || sheetH !== 0) return;
+    const id = flyAfterCard.current;
+    flyAfterCard.current = null;
+    setFlyTo({ id, nonce: Date.now() });
+  }, [sheetH, tour?.step]);
+
   // Moving through the tour as the user does each thing.
   useEffect(() => {
     if (!tour) return;
     const read = countsAsRead(project.sources.find((s) => s.id === tour.sourceId)?.readingLevel ?? 'NOT_READ');
     if (tour.step === 'click' && selected === tour.claimId) setTour({ ...tour, step: 'read' });
-    else if (tour.step === 'read' && read) setTour({ ...tour, step: 'missing' });
+    else if (tour.step === 'read' && read) {
+      // Step 5's bubble is tall: the card steps aside, and the sky brings the
+      // star that just turned gold to the middle of what is left. Back reopens it.
+      setSelected(null);
+      flyAfterCard.current = tour.claimId;
+      setTour({ ...tour, step: 'missing' });
+    }
     else if (tour.step === 'read' && selected !== tour.claimId) setTour({ ...tour, step: 'click' });
   }, [tour, selected, project.sources]);
 
@@ -469,7 +491,20 @@ export default function App() {
   const closeWelcome = useCallback(() => {
     markWelcomeSeen();
     setWelcomeOpen(false);
+    const back = welcomeFrom.current;
+    welcomeFrom.current = null;
+    if (back?.isConnected) requestAnimationFrame(() => back.focus());
   }, []);
+
+  /** Opens the welcome: the three first choices, or straight to the templates. */
+  const openWelcome = (mode: 'start' | 'choose', from: HTMLElement | null = null) => {
+    welcomeFrom.current = from;
+    setWelcomeMode(mode);
+    setMenuOpen(false);
+    setPlusOpen(false);
+    setAddHere(null);
+    setWelcomeOpen(true);
+  };
 
   const goTo = (v: View) => {
     if (v !== 'sky' && tour && tour.step !== 'explore') endTour(tour.step === 'missing' ? tour.ownAside : true);
@@ -570,6 +605,7 @@ export default function App() {
           </svg>
           <b>ASTERISM</b>
         </div>
+        <div className="top-left">
         <div className={`count-pill${pa ? ' previewing' : ''}`} data-testid="count-pill">
           <svg className="ring" viewBox="0 0 36 36" width="34" height="34" data-testid="progress-ring" data-pct={pr.pct} aria-hidden="true">
             <circle cx="18" cy="18" r="14" className="ring-track" />
@@ -585,13 +621,43 @@ export default function App() {
             <span className="count-line" key={pa ? `p-${countLine(pa.counts)}` : realCount} data-testid="count-top">
               {pa ? (
                 <>
-                  {realCount} <span aria-hidden="true">→</span> <b>{countLine(pa.counts)}</b>
+                  {realCount}{' '}
+                  <span className="pv-to">
+                    <span aria-hidden="true">→</span> <b>{countLine(pa.counts)}</b>
+                  </span>
                 </>
               ) : (
                 realCount
               )}
             </span>
           </span>
+        </div>
+        {sky && (
+          <button
+            type="button"
+            className="new-sky-pill"
+            data-testid="new-sky"
+            aria-label="New sky: pick a template"
+            title="Start a new sky from a template"
+            onClick={(e) => {
+              // Always a way back to the templates: a preview is dropped (it was never
+              // saved), and a tour ends the way "Start my own" ends it, putting back
+              // the sky from before the tour; then the usual backup/replace check runs.
+              const from = e.currentTarget;
+              if (tour) endTour(true);
+              if (preview) setPreview(null);
+              openWelcome('choose', from);
+            }}
+          >
+            <svg viewBox="0 0 16 16" width="13" height="13" aria-hidden="true">
+              <rect x="1.5" y="1.5" width="5" height="5" rx="1.2" />
+              <rect x="9.5" y="1.5" width="5" height="5" rx="1.2" />
+              <rect x="1.5" y="9.5" width="5" height="5" rx="1.2" />
+              <rect x="9.5" y="9.5" width="5" height="5" rx="1.2" />
+            </svg>
+            <span>New sky</span>
+          </button>
+        )}
         </div>
         <nav className="tabs" aria-label="Views">
           {VIEWS.map((v) => (
@@ -618,10 +684,10 @@ export default function App() {
             <>
               <div className="menu-scrim" onClick={() => setMenuOpen(false)} />
               <div className="menu" role="menu" aria-label="Sky menu">
-                <button role="menuitem" type="button" onClick={menuAct(() => setWelcomeOpen(true))}>
+                <button role="menuitem" type="button" onClick={menuAct(() => openWelcome('start'))}>
                   Start a new sky
                 </button>
-                <button role="menuitem" type="button" onClick={menuAct(() => setWelcomeOpen(true))}>
+                <button role="menuitem" type="button" onClick={menuAct(() => openWelcome('start'))}>
                   What is this?
                 </button>
                 <button role="menuitem" type="button" onClick={menuAct(onSample)}>
@@ -753,6 +819,7 @@ export default function App() {
             onConnect={connect}
             onTapEmpty={onTapEmpty}
             onViewGesture={onViewGesture}
+            quiet={!!touring}
           />
           <p className="sr" data-testid="count" aria-live="polite">
             {realCount}
@@ -794,7 +861,7 @@ export default function App() {
               onUndo={() => endTour(true)}
               onStartOwn={() => {
                 endTour(true);
-                setWelcomeOpen(true);
+                openWelcome('start');
               }}
               onKeep={() => (tour!.ownAside ? setTour({ ...tour!, step: 'explore' }) : endTour(false))}
             />
@@ -805,6 +872,7 @@ export default function App() {
               label={selectedClaim ? `Point: ${claimName(selectedClaim)}` : 'Your big idea'}
               onClose={() => select(null)}
               onHeight={onSheetHeight}
+              clearOf={touring ? '[data-testid="tour"]' : undefined}
             >
               {selected === 'thesis' ? (
                 <ThesisCard
@@ -891,7 +959,7 @@ export default function App() {
       )}
 
       {(flash || message || connectionNotice) && (
-        <div className={`notices${sky ? '' : ' on-page'}`} style={sky ? { bottom: sheetH + 92 } : undefined}>
+        <div className={`notices${sky ? '' : ' on-page'}`} style={sky ? { bottom: sheetH + 92 + (plusOpen ? 96 : 0) } : undefined}>
           {message && (
             <p className="toast" role="status" data-testid="message">
               {message}{' '}
@@ -906,7 +974,8 @@ export default function App() {
             </p>
           )}
           {connectionNotice && (
-            <p className="toast" role="status" data-testid="connection-notice">
+            // Stays visible (lifted above the Add menu) so its Undo can still be tapped.
+            <p className="toast conn-toast" role="status" data-testid="connection-notice">
               {connectionNotice.text}{' '}
               {connectionNotice.undo && <button type="button" className="linkish" onClick={undoConnection}>Undo</button>}
             </p>
@@ -914,16 +983,19 @@ export default function App() {
         </div>
       )}
 
-      {welcomeOpen && <Welcome onPick={startSky} onTour={startTour} onSample={onSample} onClose={closeWelcome} />}
+      {welcomeOpen && <Welcome key={welcomeMode} choosing={welcomeMode === 'choose'} onPick={startSky} onTour={startTour} onSample={onSample} onClose={closeWelcome} />}
       {pendingReplace && (
         <ReplaceDialog
           onBackup={() => downloadProject(ownSky())}
           onCancel={() => {
             setPendingReplace(null);
-            menuButton.current?.focus();
+            const back = welcomeFrom.current?.isConnected ? welcomeFrom.current : menuButton.current;
+            welcomeFrom.current = null;
+            back?.focus();
           }}
           onReplace={() => {
             setPendingReplace(null);
+            welcomeFrom.current = null;
             menuButton.current?.focus();
             pendingReplace();
           }}

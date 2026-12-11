@@ -47,21 +47,56 @@ function Glyph({ id }: { id: TemplateId }) {
 }
 
 export function Welcome({
+  choosing: startChoosing = false,
   onPick,
   onTour,
   onSample,
   onClose,
 }: {
+  /** Open straight on the templates (the Sky's "New sky" pill). */
+  choosing?: boolean;
   onPick: (t: TemplateId) => void;
   onTour: () => void;
   onSample: () => void;
   onClose: () => void;
 }) {
-  const [choosing, setChoosing] = useState(false);
+  const [choosing, setChoosing] = useState(startChoosing);
   const ref = useRef<HTMLDivElement>(null);
+  const wasChoosing = useRef<boolean | null>(null);
+
+  // Focus the first choice that is actually on screen: the first of the three
+  // choices, or the first template. Going Back lands on "Start my sky".
   useEffect(() => {
-    ref.current?.querySelector<HTMLElement>('.tpl-card')?.focus({ preventScroll: true });
-    const onKey = (e: KeyboardEvent) => e.key === 'Escape' && onClose();
+    const root = ref.current;
+    if (!root) return;
+    const back = wasChoosing.current === true && !choosing;
+    wasChoosing.current = choosing;
+    const target = choosing
+      ? root.querySelector<HTMLElement>('.tpl-card')
+      : back
+        ? root.querySelector<HTMLElement>('[data-choice="start"]')
+        : root.querySelector<HTMLElement>('.welcome-choices button');
+    target?.focus({ preventScroll: !choosing });
+  }, [choosing]);
+
+  // Escape closes; Tab stays inside the panel.
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') return onClose();
+      if (e.key !== 'Tab' || !ref.current) return;
+      const items = [...ref.current.querySelectorAll<HTMLElement>('button:not([disabled])')];
+      if (!items.length) return;
+      const first = items[0];
+      const last = items[items.length - 1];
+      const inside = ref.current.contains(document.activeElement);
+      if (e.shiftKey && (document.activeElement === first || !inside)) {
+        e.preventDefault();
+        last.focus();
+      } else if (!e.shiftKey && (document.activeElement === last || !inside)) {
+        e.preventDefault();
+        first.focus();
+      }
+    };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
   }, [onClose]);
@@ -85,7 +120,7 @@ export function Welcome({
         </p>
         {!choosing ? <div className="welcome-choices">
           <button type="button" className="btn pri" onClick={onTour}>Take the tour</button>
-          <button type="button" className="btn pri" onClick={() => setChoosing(true)}>Start my sky</button>
+          <button type="button" className="btn pri" data-choice="start" onClick={() => setChoosing(true)}>Start my sky</button>
           <button type="button" className="btn" onClick={onSample}>See sample</button>
         </div> : <>
         <button type="button" className="linkish" onClick={() => setChoosing(false)}>← Back</button>

@@ -36,18 +36,32 @@ export function BottomSheet({
   label,
   onClose,
   onHeight,
+  clearOf,
   children,
 }: {
   label: string;
   onClose: () => void;
   /** Reports the height it covers, so the Sky can keep stars out from under it. */
   onHeight: (px: number) => void;
+  /** An element the card's top stays below (the tour bubble on a short phone). */
+  clearOf?: string;
   children: ReactNode;
 }) {
   const vh = useViewportHeight();
+  const [clearBottom, setClearBottom] = useState(0);
+  useEffect(() => {
+    const el = clearOf ? document.querySelector(clearOf) : null;
+    if (!el) return setClearBottom(0);
+    const measure = () => setClearBottom(Math.round(el.getBoundingClientRect().bottom));
+    measure();
+    const ro = new ResizeObserver(measure);
+    ro.observe(el);
+    return () => ro.disconnect();
+  }, [clearOf, vh]);
   // Tall enough that a preview's Keep / Cancel show without dragging the card up.
   // (The preview box also scrolls itself into view inside the card.)
-  const peekH = Math.min(520, Math.max(400, Math.round(vh * 0.55)));
+  const roomH = clearBottom ? Math.max(240, vh - clearBottom - 8) : Infinity;
+  const peekH = Math.min(roomH, 520, Math.max(400, Math.round(vh * 0.55)));
   const fullH = Math.max(peekH, vh - 72);
   const [snap, setSnap] = useState<'peek' | 'full'>('peek');
   const [dragH, setDragH] = useState<number | null>(null);
@@ -198,6 +212,13 @@ export function ClaimCard({
   onNextAction: (action: PlainAction) => void;
   onRemoveLink: (claimId: string) => void;
 }) {
+  const cardRef = useRef<HTMLElement>(null);
+  // Tour step 4: bring the one glowing Read button into view inside the card.
+  useEffect(() => {
+    if (!tourSourceId) return;
+    const t = setTimeout(() => cardRef.current?.querySelector('.levels .tour-target')?.scrollIntoView({ block: 'center', behavior: 'smooth' }), 350);
+    return () => clearTimeout(t);
+  }, [tourSourceId, claimId]);
   const claim = project.claims.find((c) => c.id === claimId);
   if (!claim) return null;
   const sources = new Map(project.sources.map((s) => [s.id, s]));
@@ -208,9 +229,26 @@ export function ClaimCard({
   const action = plainAction(project, a, claim.id);
   const notes = project.notes.filter((n) => n.claimId === claim.id);
 
+  // A point that needs something opens with what to do; its state follows, smaller.
+  // A solid point has nothing to do, so it opens with its state as before.
+  const nextFirst = action.kind !== 'none';
+  const nextBox = (
+    <div className={`next-box${nextFirst ? ' next-lead' : ''}`} data-testid="card-next">
+      <span className="kicker">Next step</span>
+      <p>{step.text}</p>
+      {action.kind !== 'none' && (
+        // In the tour only the Read button it points at glows.
+        <button type="button" className={`btn${tourSourceId ? '' : ' pri'} next-action`} onClick={() => onNextAction(action)}>
+          {action.label}
+        </button>
+      )}
+    </div>
+  );
+
   return (
-    <article className="card" data-testid="claim-card" data-claim={claim.id}>
-      <p className={`card-lead lead-${real.state.toLowerCase()}`} data-testid="card-lead">
+    <article className="card" data-testid="claim-card" data-claim={claim.id} ref={cardRef}>
+      {nextFirst && nextBox}
+      <p className={`card-lead lead-${real.state.toLowerCase()}${nextFirst ? ' secondary' : ''}`} data-testid="card-lead">
         {STATE_PLAIN[real.state]}
       </p>
       <div className="card-state" data-testid="card-state">
@@ -230,11 +268,7 @@ export function ClaimCard({
       {claim.label.trim() && <p className="card-text">{claim.text}</p>}
       {!pv && <p className="fine card-gloss">{STATE_INFO[real.state].gloss}{real.state === 'HOLDS' && ' Gold only means backed by proof you marked read. Asterism does not check whether it is true or credible — you do.'}</p>}
 
-      <div className="next-box" data-testid="card-next">
-        <span className="kicker">Next step</span>
-        <p>{step.text}</p>
-        {action.kind !== 'none' && <button type="button" className="btn pri next-action" onClick={() => onNextAction(action)}>{action.label}</button>}
-      </div>
+      {!nextFirst && nextBox}
 
       <h3 className="kicker">Proof behind it</h3>
       {claim.sourceIds.length === 0 ? (

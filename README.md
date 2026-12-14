@@ -129,3 +129,5 @@ Never accept "done" without evidence. Every builder report must include:
 Every review must include blockers, small fixes, and what was verified and how. No code changes during a read-only review.
 
 Builder never grades its own homework: Claude builds, Codex reviews; Codex builds, Claude reviews; Astro plans and checks live. One spec file per step is the source of truth. A fix with no test is not finished.
+
+Run `bash scripts/team-loop.sh <spec.md> [claude|codex] --auto-commit` to let the script commit and push to `origin` on the current branch after its tests pass and the reviewer returns `VERDICT: CLEAN`. The branch needs an upstream. Omit the flag to keep the manual workflow, or add `--dry-run` to preview the commit. Create `.team-loop/STOP` to block auto-commit. Deploy stays John's manual call.

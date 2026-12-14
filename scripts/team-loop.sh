@@ -2,11 +2,12 @@
 # team-loop.sh — Claude Code + Codex build/review loop for Asterism (WSL)
 #
 # Usage:
-#   ./scripts/team-loop.sh <spec.md> [builder] [--dry-run]
+#   bash scripts/team-loop.sh <spec.md> [claude|codex] [--auto-commit] [--dry-run]
 #   builder: claude (default) or codex. The other one reviews, read-only.
 #
 # Hard gates (by design, do not remove):
-#   - Never deploys, commits, or pushes. John does those, explicitly.
+#   - Only the script can commit or push, with opt-in after green tests and CLEAN.
+#   - Never deploys. John does that explicitly.
 #   - Max 3 builder runs total, then it stops and asks John.
 #   - Reviewer is read-only. One editor at a time, always sequential.
 #   - Starts only from a clean tree (the spec file itself may be untracked).
@@ -25,11 +26,71 @@ BUILDER="${2:-claude}"
 DRY_RUN=0
 [ "${3:-}" = "--dry-run" ] && DRY_RUN=1
 [ "$BUILDER" = "--dry-run" ] && { BUILDER="claude"; DRY_RUN=1; }
+AUTO_COMMIT=0
+TREE_SCOPE=.
 
 MAX_BUILDER_RUNS=3
 LOG_ROOT=".team-loop"
+LOG_PATHS="**/$LOG_ROOT/**"
+LOG_EXCLUDE=":(exclude)$LOG_ROOT"
 
 die() { echo "STOP: $*" >&2; exit 1; }
+usage() { die "usage: $0 <spec.md> [claude|codex] [--auto-commit] [--dry-run]"; }
+
+# Parse the new mode separately to preserve the existing argument handling.
+for arg in "${@:2}"; do
+  if [ "$arg" = "--auto-commit" ]; then
+    AUTO_COMMIT=1
+    break
+  fi
+done
+if [ "$AUTO_COMMIT" -eq 1 ]; then
+  BUILDER=claude
+  DRY_RUN=0
+  TREE_SCOPE=:/
+  LOG_EXCLUDE=":(exclude,top,glob)$LOG_PATHS"
+  options=("${@:2}")
+  case "${2:-}" in
+    claude|codex) BUILDER="$2"; options=("${options[@]:1}") ;;
+  esac
+  for arg in "${options[@]}"; do
+    case "$arg" in
+      --auto-commit) ;;
+      --dry-run) DRY_RUN=1 ;;
+      *) usage ;;
+    esac
+  done
+fi
+
+check_auto_stop() {
+  [ ! -e "$LOG_ROOT/STOP" ] || die "$LOG_ROOT/STOP exists. Auto-commit refused."
+}
+
+check_auto_upstream() {
+  git rev-parse --verify '@{upstream}' >/dev/null 2>&1 || \
+    die "Auto-commit requires an upstream for $AUTO_BRANCH."
+}
+
+auto_status() {
+  git status --porcelain=v1 "$@" -- "$TREE_SCOPE" "$LOG_EXCLUDE"
+}
+
+check_auto_paths() {
+  local entry path sensitive
+  sensitive="$(
+    set -o pipefail
+    auto_status --no-renames --untracked-files=all -z |
+      while IFS= read -r -d '' entry; do
+        path="${entry:3}"
+        case "${path##*/}" in
+          .env*|*secret*|*.pem|*.key|credentials*) printf '  %q\n' "$path" ;;
+        esac
+      done
+  )" || die "Could not check auto-commit paths."
+  [ -z "$sensitive" ] || die "Auto-commit refused. Sensitive paths changed:
+$sensitive
+John's call now."
+}
 
 [ -n "$SPEC" ] || die "usage: $0 <spec.md> [claude|codex] [--dry-run]"
 [ -f "$SPEC" ] || die "spec file not found: $SPEC"
@@ -42,10 +103,40 @@ esac
 git rev-parse --is-inside-work-tree >/dev/null 2>&1 || die "not inside a git repo"
 HEAD_START="$(git rev-parse HEAD)"
 
+if [ "$AUTO_COMMIT" -eq 1 ]; then
+  check_auto_stop
+  AUTO_REF="$(git symbolic-ref --quiet HEAD)" || die "Auto-commit refused on detached HEAD."
+  AUTO_BRANCH="${AUTO_REF#refs/heads/}"
+  check_auto_upstream
+  COMMIT_TITLE="$(sed -nE '/^ {0,3}#{1,6}[[:blank:]]+[^[:space:]]/ {
+    s/^ {0,3}#{1,6}[[:blank:]]+//
+    s/\r$//
+    s/[[:blank:]]+#+[[:blank:]]*$//
+    s/[[:blank:]]+$//
+    p
+    q
+  }' -- "$SPEC")" || die "Could not read the spec heading."
+  [ -n "$COMMIT_TITLE" ] || die "Auto-commit requires a heading in $SPEC."
+  # Read the index without refreshing it on disk during the preview.
+  [ "$DRY_RUN" -eq 0 ] || export GIT_OPTIONAL_LOCKS=0
+  check_auto_paths
+fi
+
 # Clean tree required, ignoring this loop's logs and the spec file itself.
-DIRTY="$(git status --porcelain -- . ":(exclude)$LOG_ROOT" ":(exclude)$SPEC")"
+DIRTY="$(git status --porcelain -- "$TREE_SCOPE" "$LOG_EXCLUDE" ":(exclude)$SPEC")" || \
+  [ "$AUTO_COMMIT" -eq 0 ] || die "Could not check the working tree."
 [ -z "$DIRTY" ] || die "working tree is not clean. Commit or stash first:
 $DIRTY"
+
+if [ "$AUTO_COMMIT" -eq 1 ] && [ "$DRY_RUN" -eq 1 ]; then
+  echo "[dry-run] Would stage changes except $LOG_ROOT/ after green tests and VERDICT: CLEAN."
+  echo "[dry-run] Current changes eligible for staging (future builder changes are unknown):"
+  auto_status --untracked-files=all || die "Could not list auto-commit paths."
+  printf '[dry-run] Would commit with message:\n%s\n\nTeam-loop: builder=%s reviewer=%s runs=<n> verdict=CLEAN\n' \
+    "$COMMIT_TITLE" "$BUILDER" "$REVIEWER"
+  echo "[dry-run] Would push to origin/$AUTO_BRANCH and verify HEAD and the working tree."
+  exit 0
+fi
 
 if [ "$DRY_RUN" -eq 0 ]; then
   command -v claude >/dev/null || die "claude not found in PATH (WSL install?)"
@@ -123,6 +214,40 @@ check_head() {
     die "HEAD moved during the loop — someone committed. Stopping for John."
 }
 
+commit_and_push() {
+  local head remote_head dirty
+
+  check_auto_stop
+  check_auto_paths
+  git diff --cached --quiet -- ":(top,glob)$LOG_PATHS" || \
+    die "Auto-commit refused. The index contains changes under $LOG_ROOT/."
+  # With only an exclusion, Git selects the whole tree and skips loop logs.
+  git add -A -- "$LOG_EXCLUDE" || die "Auto-commit could not stage changes."
+
+  check_auto_paths
+  check_head
+  [ "$(git symbolic-ref --quiet HEAD)" = "$AUTO_REF" ] || \
+    die "The current branch changed during the loop. Auto-commit refused."
+  check_auto_upstream
+  check_auto_stop
+  git commit -m "$COMMIT_TITLE" \
+    -m "Team-loop: builder=$BUILDER reviewer=$REVIEWER runs=$RUN verdict=CLEAN" || \
+    die "Auto-commit failed."
+  head="$(git rev-parse --verify HEAD)" || die "Could not resolve the local commit."
+  git push --no-follow-tags origin "$head:$AUTO_REF" || \
+    die "Push to origin/$AUTO_BRANCH failed. Commit $head stays local."
+
+  dirty="$(auto_status)" || die "Could not verify the working tree after pushing $head."
+  [ -z "$dirty" ] || die "Pushed $head, but the working tree is not clean:
+$dirty"
+  remote_head="$(git rev-parse --verify "refs/remotes/origin/$AUTO_BRANCH")" || \
+    die "Pushed $head, but could not verify origin/$AUTO_BRANCH."
+  [ "$remote_head" = "$head" ] && [ "$(git rev-parse --verify HEAD)" = "$head" ] || \
+    die "Pushed $head, but HEAD and origin/$AUTO_BRANCH do not match the pushed commit."
+  echo "Commit $head verified on origin/$AUTO_BRANCH."
+  echo "committed+pushed, deploy still John's call."
+}
+
 PROMPT="$BUILD_RULES"
 RUN=1
 while [ "$RUN" -le "$MAX_BUILDER_RUNS" ]; do
@@ -155,6 +280,10 @@ $(tail -n 120 "$LOG_DIR/tests-$RUN.log")"
     "VERDICT: CLEAN")
       echo
       echo "CLEAN after $RUN builder run(s). Reports in $LOG_DIR/"
+      if [ "$AUTO_COMMIT" -eq 1 ]; then
+        commit_and_push
+        exit 0
+      fi
       echo "Nothing deployed, committed, or pushed."
       echo "John: read $LOG_DIR/review-$RUN.md, then deploy / live check / commit as usual."
       git status --short

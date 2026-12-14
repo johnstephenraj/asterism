@@ -1,0 +1,117 @@
+{
+  "version": 1,
+  "thesis": {
+    "id": "t-work",
+    "title": "We should launch in March",
+    "createdAt": "2026-12-11T12:00:00.000Z"
+  },
+  "claims": [
+    {
+      "id": "wk-ask",
+      "thesisId": "t-work",
+      "text": "Customers keep asking when this will be ready.",
+      "label": "Customers keep asking for it",
+      "type": "DIRECT",
+      "restsOnClaimIds": [],
+      "sourceIds": [
+        "wkp-tickets"
+      ]
+    },
+    {
+      "id": "wk-cost",
+      "thesisId": "t-work",
+      "text": "The launch fits inside this quarter’s budget.",
+      "label": "We can afford the launch",
+      "type": "STATED",
+      "restsOnClaimIds": [],
+      "sourceIds": [
+        "wkp-budget"
+      ]
+    },
+    {
+      "id": "wk-team",
+      "thesisId": "t-work",
+      "text": "The team has time in March to support a launch.",
+      "label": "The team has time",
+      "type": "STATED",
+      "restsOnClaimIds": [],
+      "sourceIds": []
+    },
+    {
+      "id": "wk-rival",
+      "thesisId": "t-work",
+      "text": "No big competitor is launching in March.",
+      "label": "No rival launches in March",
+      "type": "STATED",
+      "restsOnClaimIds": [],
+      "sourceIds": [
+        "wkp-news"
+      ]
+    },
+    {
+      "id": "wk-ready",
+      "thesisId": "t-work",
+      "text": "Support will be ready for the questions a launch brings.",
+      "label": "Support will be ready",
+      "type": "MINE",
+      "restsOnClaimIds": [
+        "wk-team"
+      ],
+      "sourceIds": []
+    }
+  ],
+  "sources": [
+    {
+      "id": "wkp-tickets",
+      "title": "Example: support tickets from last quarter",
+      "authors": "",
+      "year": "",
+      "doi": "",
+      "citedAs": "",
+      "url": "",
+      "note": "",
+      "readingLevel": "READ",
+      "savedPassages": []
+    },
+    {
+      "id": "wkp-budget",
+      "title": "Example: the budget sheet from finance",
+      "authors": "",
+      "year": "",
+      "doi": "",
+      "citedAs": "",
+      "url": "",
+      "note": "",
+      "readingLevel": "NOT_READ",
+      "savedPassages": []
+    },
+    {
+      "id": "wkp-news",
+      "title": "Example: a roundup of competitor news",
+      "authors": "",
+      "year": "",
+      "doi": "",
+      "citedAs": "",
+      "url": "",
+      "note": "",
+      "readingLevel": "PART_READ",
+      "savedPassages": []
+    }
+  ],
+  "starPositions": {
+    "wk-ask": {
+      "x": 315.5,
+      "y": 608
+    }
+  },
+  "notes": [
+    {
+      "id": "n-launch",
+      "claimId": "wk-ask",
+      "title": "Revisit before launch",
+      "text": "Check whether the timing still works.",
+      "createdAt": "2026-12-11T12:00:00.000Z"
+    }
+  ],
+  "template": "work"
+}

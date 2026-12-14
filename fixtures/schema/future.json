@@ -1,0 +1,117 @@
+{
+  "schemaVersion": 2,
+  "version": 1,
+  "thesis": {
+    "id": "t-hobby",
+    "title": "I can learn guitar in 90 days",
+    "createdAt": "2026-12-11T12:00:00.000Z"
+  },
+  "claims": [
+    {
+      "id": "hb-time",
+      "thesisId": "t-hobby",
+      "text": "My calendar has room for 20 minutes of practice a day.",
+      "label": "I can practise 20 minutes a day",
+      "type": "DIRECT",
+      "restsOnClaimIds": [],
+      "sourceIds": [
+        "hbp-calendar"
+      ]
+    },
+    {
+      "id": "hb-chords",
+      "thesisId": "t-hobby",
+      "text": "Beginners learn the open chords within a few weeks.",
+      "label": "Beginners learn open chords fast",
+      "type": "STATED",
+      "restsOnClaimIds": [],
+      "sourceIds": [
+        "hbp-course"
+      ]
+    },
+    {
+      "id": "hb-songs",
+      "thesisId": "t-hobby",
+      "text": "I have three songs I want to be able to play.",
+      "label": "I know 3 songs I want to play",
+      "type": "MINE",
+      "restsOnClaimIds": [],
+      "sourceIds": []
+    },
+    {
+      "id": "hb-guitar",
+      "thesisId": "t-hobby",
+      "text": "My guitar is set up well enough to learn on.",
+      "label": "My guitar is playable",
+      "type": "DIRECT",
+      "restsOnClaimIds": [],
+      "sourceIds": [
+        "hbp-shop"
+      ]
+    },
+    {
+      "id": "hb-teacher",
+      "thesisId": "t-hobby",
+      "text": "A few lessons with a teacher would speed things up.",
+      "label": "A teacher would speed it up",
+      "type": "STATED",
+      "restsOnClaimIds": [],
+      "sourceIds": [
+        "hbp-lessons"
+      ]
+    }
+  ],
+  "sources": [
+    {
+      "id": "hbp-calendar",
+      "title": "Example: my calendar for next month",
+      "authors": "",
+      "year": "",
+      "doi": "",
+      "citedAs": "",
+      "url": "",
+      "note": "",
+      "readingLevel": "READ",
+      "savedPassages": []
+    },
+    {
+      "id": "hbp-course",
+      "title": "Example: a beginner course outline",
+      "authors": "",
+      "year": "",
+      "doi": "",
+      "citedAs": "",
+      "url": "",
+      "note": "",
+      "readingLevel": "NOT_READ",
+      "savedPassages": []
+    },
+    {
+      "id": "hbp-shop",
+      "title": "Example: the shop’s check-up note",
+      "authors": "",
+      "year": "",
+      "doi": "",
+      "citedAs": "",
+      "url": "",
+      "note": "",
+      "readingLevel": "READ",
+      "savedPassages": []
+    },
+    {
+      "id": "hbp-lessons",
+      "title": "Example: lesson prices nearby",
+      "authors": "",
+      "year": "",
+      "doi": "",
+      "citedAs": "",
+      "url": "",
+      "note": "",
+      "readingLevel": "NOT_READ",
+      "savedPassages": []
+    }
+  ],
+  "starPositions": {},
+  "notes": [],
+  "template": "hobby"
+}

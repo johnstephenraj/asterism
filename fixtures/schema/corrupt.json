@@ -1,0 +1,11 @@
+{
+  "schemaVersion": 1,
+  "version": 1,
+  "thesis": {
+    "id": "t-sample",
+    "title": "Chatbots make fluent text cheap and unreliable, so theses now need a record of what was actually read and what each claim rests on.",
+    "createdAt": "2026-12-11T12:00:00.000Z"
+  },
+  "claims": {},
+  "sources": []
+}

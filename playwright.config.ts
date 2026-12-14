@@ -8,7 +8,7 @@ const BASE_URL = process.env.BASE_URL;
 export default defineConfig({
   testDir: 'e2e',
   timeout: 60_000,
-  use: { baseURL: BASE_URL ?? 'http://localhost:5179' },
+  use: BASE_URL ? { baseURL: BASE_URL } : undefined,
   projects: [
     {
       name: 'desktop',
@@ -24,8 +24,8 @@ export default defineConfig({
   webServer: BASE_URL
     ? undefined
     : {
-        command: 'npx vite --port 5179 --strictPort',
-        url: 'http://localhost:5179',
-        reuseExistingServer: true,
+        command: 'vite --host 127.0.0.1 --port 5179',
+        // Use only the address reported by the Vite instance this run starts.
+        wait: { stdout: /Local:\s+(?<playwright_test_base_url>http:\/\/127\.0\.0\.1:\d+)/ },
       },
 });

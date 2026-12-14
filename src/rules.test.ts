@@ -10,7 +10,7 @@ const cl = (id: string, type: Claim['type'], sourceIds: string[] = [], restsOnCl
   id, thesisId: 't', text: id, label: '', type, sourceIds, restsOnClaimIds,
 });
 const proj = (claims: Claim[], sources: Source[]): Project => ({
-  version: 1, thesis: { id: 't', title: 'T', createdAt: '' }, claims, sources, starPositions: {}, notes: [], template: 'thesis',
+  schemaVersion: 1, version: 1, thesis: { id: 't', title: 'T', createdAt: '' }, claims, sources, starPositions: {}, notes: [], template: 'thesis',
 });
 const setLevel = (p: Project, id: string, level: Source['readingLevel']): Project => ({
   ...p, sources: p.sources.map((s) => (s.id === id ? { ...s, readingLevel: level } : s)),
@@ -104,7 +104,7 @@ describe('save and open', () => {
 describe('Step 2: star positions and the thesis card', () => {
   it('a Step 1 file with no positions still opens, with every star in its usual place', () => {
     const p = sampleProject();
-    const { starPositions: _drop, ...step1 } = p;
+    const { schemaVersion: _schema, starPositions: _drop, ...step1 } = p;
     expect(normalizeProject(JSON.parse(JSON.stringify(step1))).starPositions).toEqual({});
   });
   it('positions survive save and open; positions for missing claims or bad numbers are dropped', () => {

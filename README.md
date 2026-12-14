@@ -42,6 +42,8 @@ The sample thesis loads on first visit, at **0 holds · 11 thin · 2 open**.
 
 There is no backend, no account, and no AI in the product. Everything stays in your browser's `localStorage`. Clearing site data erases it, so use **Menu → Save a copy (.json)** to keep a backup.
 
+Saved skies and JSON backups use `schemaVersion: 1`. A sky without `schemaVersion` opens as a legacy sky and updates to version 1. Asterism refuses to open a backup from a newer schema and keeps your current sky.
+
 ## Run it
 
 You need Node.js 22.12 or newer (developed on Node 26, installed with nvm).

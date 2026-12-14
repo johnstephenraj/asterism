@@ -3,7 +3,7 @@
  * one key. Nothing is sent anywhere. A saved .json file is the only backup.
  */
 import { useEffect, useState } from 'react';
-import { type Project, normalizeProject } from './model';
+import { type Project, hasNewerSchema, normalizeProject } from './model';
 import { sampleProject } from './sample';
 
 export const STORAGE_KEY = 'asterism.project.v1';
@@ -23,9 +23,21 @@ export function loadProject(): Project {
   return sampleProject();
 }
 
-/** Returns false if the browser refused to store it (full, or blocked). */
+/** Preserve an unreadable newer sky even when the app displays a fallback. */
+function storedSkyIsNewer(key: string): boolean {
+  const raw = localStorage.getItem(key);
+  if (raw === null) return false;
+  try {
+    return hasNewerSchema(JSON.parse(raw));
+  } catch {
+    return false;
+  }
+}
+
+/** Returns false when storage failed or already holds a newer sky. */
 export function storeProject(p: Project): boolean {
   try {
+    if (storedSkyIsNewer(STORAGE_KEY)) return false;
     localStorage.setItem(STORAGE_KEY, JSON.stringify(p));
     return true;
   } catch {
@@ -198,6 +210,7 @@ export function markTourSeen(): void {
  */
 export function saveTourSnapshot(p: Project): void {
   try {
+    if (storedSkyIsNewer(TOUR_SNAPSHOT_KEY)) return;
     localStorage.setItem(TOUR_SNAPSHOT_KEY, JSON.stringify(p));
   } catch {
     /* ignore */
@@ -215,6 +228,7 @@ export function peekTourSnapshot(): Project | null {
 
 export function clearTourSnapshot(): void {
   try {
+    if (storedSkyIsNewer(TOUR_SNAPSHOT_KEY)) return;
     localStorage.removeItem(TOUR_SNAPSHOT_KEY);
   } catch {
     /* ignore */

@@ -83,7 +83,10 @@ export interface StarPosition {
   y: number;
 }
 
+const SCHEMA_VERSION = 1;
+
 export interface Project {
+  schemaVersion: typeof SCHEMA_VERSION;
   version: 1;
   thesis: Thesis;
   claims: Claim[];
@@ -150,6 +153,7 @@ export function newId(prefix: string): string {
 
 export function emptyProject(title = '', template: TemplateId = 'blank'): Project {
   return {
+    schemaVersion: SCHEMA_VERSION,
     version: 1,
     thesis: { id: newId('t'), title, createdAt: new Date().toISOString() },
     claims: [],
@@ -193,6 +197,11 @@ function isObject(v: unknown): v is Record<string, unknown> {
   return typeof v === 'object' && v !== null && !Array.isArray(v);
 }
 
+export function hasNewerSchema(raw: unknown): boolean {
+  return isObject(raw) && typeof raw.schemaVersion === 'number'
+    && Number.isInteger(raw.schemaVersion) && raw.schemaVersion > SCHEMA_VERSION;
+}
+
 /**
  * Accepts anything parsed from storage or from a file. Returns a project in
  * which every field is present, every reference points at something that
@@ -200,8 +209,17 @@ function isObject(v: unknown): v is Record<string, unknown> {
  * Throws if the input is not an Asterism thesis at all.
  */
 export function normalizeProject(raw: unknown): Project {
+  if (hasNewerSchema(raw)) {
+    throw new Error('This sky needs a newer version of Asterism to open, so your current sky is unchanged.');
+  }
   if (!isObject(raw) || !isObject(raw.thesis) || !Array.isArray(raw.claims) || !Array.isArray(raw.sources)) {
     throw new Error('This file is not an Asterism thesis: it has no thesis, claims and sources.');
+  }
+  // Missing schemaVersion means version 0. Its fields carry straight over
+  // to version 1, using the same defaults for earlier skies as before.
+  const schemaVersion = raw.schemaVersion === undefined ? 0 : raw.schemaVersion;
+  if (schemaVersion !== 0 && schemaVersion !== SCHEMA_VERSION) {
+    throw new Error('This file has an invalid Asterism schema version.');
   }
 
   const t = raw.thesis;
@@ -294,7 +312,7 @@ export function normalizeProject(raw: unknown): Project {
   }
   const template: TemplateId = TEMPLATES.includes(raw.template as TemplateId) ? (raw.template as TemplateId) : 'thesis';
 
-  return { version: 1, thesis, claims, sources, starPositions, notes, template };
+  return { schemaVersion: SCHEMA_VERSION, version: 1, thesis, claims, sources, starPositions, notes, template };
 }
 
 /** Drops any "rests on" link that would make a claim rest on itself. First come, first kept. */

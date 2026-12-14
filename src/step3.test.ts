@@ -80,6 +80,7 @@ describe('notes', () => {
 
   it('a Step 1 or Step 2 file, with no notes or template, still opens as a thesis', () => {
     const old = JSON.parse(JSON.stringify(sampleProject()));
+    delete old.schemaVersion;
     delete old.notes;
     delete old.template;
     delete old.starPositions;

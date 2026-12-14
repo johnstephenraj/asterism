@@ -6,9 +6,11 @@
 import { afterEach, expect, it, vi } from 'vitest';
 import currentJson from '../fixtures/schema/current.json?raw';
 import futureJson from '../fixtures/schema/future.json?raw';
+import legacyJson from '../fixtures/schema/legacy.json?raw';
 import { assess } from './rules';
 import { sampleProject } from './sample';
-import { STORAGE_KEY, TOUR_SNAPSHOT_KEY, storage } from './storage';
+import { SKIES_KEY, STORAGE_KEY, TOUR_SNAPSHOT_KEY, storage } from './storage';
+import { templateProject } from './templates';
 import { NEWER_SKY_MESSAGE, loadProject, loadProjectState, readProjectFile, storeProject, tourSeen } from './store';
 
 function givenStorage(entries: Record<string, string>) {
@@ -94,4 +96,123 @@ it('blocked storage: nothing crashes, saving is refused, the tour never nags', (
   expect(storage.getPref('x')).toBeNull();
   expect(tourSeen()).toBe(true);
   expect(loadProjectState()).toEqual({ project: expect.objectContaining({ thesis: expect.objectContaining({ id: 't-sample' }) }), newerSky: false });
+});
+
+it.each([currentJson, legacyJson])('migrates a single sky once, preserving its graph and assessment (%#)', (json) => {
+  const map = givenStorage({ [STORAGE_KEY]: json });
+  const before = storage.import(json);
+  expect(storage.initializeSkies(sampleProject())).toBe('saved');
+  const [sky] = storage.listSkies();
+  expect(sky).toMatchObject({ title: before.thesis.title, counts: assess(before).counts });
+  expect(Number.isNaN(Date.parse(sky.updatedAt))).toBe(false);
+  expect(storage.loadSky(sky.id)).toEqual(before);
+  expect(assess(storage.loadSky(sky.id)!)).toEqual(assess(before));
+  const migrated = map.get(SKIES_KEY);
+  expect(storage.initializeSkies(sampleProject())).toBe('saved');
+  expect(storage.listSkies()).toEqual([sky]);
+  expect(map.get(SKIES_KEY)).toBe(migrated);
+});
+
+it('recovers an interrupted Step 4.2 tour before migrating', () => {
+  const map = givenStorage({ [STORAGE_KEY]: currentJson, [TOUR_SNAPSHOT_KEY]: legacyJson });
+  expect(storage.initializeSkies(sampleProject())).toBe('saved');
+  expect(storage.load()).toEqual({ kind: 'ok', project: storage.import(legacyJson) });
+  expect(map.has(TOUR_SNAPSHOT_KEY)).toBe(false);
+});
+
+it('creates independent entries, selects by id, updates the title, and deletes and restores', () => {
+  givenStorage({});
+  const sky = templateProject('work');
+  expect(storage.createSky(sky)).toBe('saved');
+  expect(storage.createSky(sky)).toBe('saved');
+  const [first, second] = storage.listSkies();
+  expect(first.id).not.toBe(second.id);
+  expect(storage.selectSky(first.id)).toBe('saved');
+  expect(storage.currentSky()).toMatchObject({ entry: { id: first.id } });
+  const renamed = { ...sky, thesis: { ...sky.thesis, title: 'March launch decision' } };
+  expect(storage.saveSky(first.id, renamed)).toBe('saved');
+  expect(storage.loadSky(first.id)).toEqual(renamed);
+  expect(storage.loadSky(second.id)).toEqual(sky);
+  expect(storage.listSkies()[0].title).toBe(renamed.thesis.title);
+  expect(storage.deleteSky(second.id)).toBe('saved');
+  expect(storage.loadSky(second.id)).toBeNull();
+  expect(storage.currentSky()).toMatchObject({ entry: { id: first.id } });
+  expect(storage.restoreSky()).toBe('saved');
+  expect(storage.loadSky(second.id)).toEqual(sky);
+  expect(storage.restoreSky()).toBe('refused');
+});
+
+it('falls back after deleting the current sky, including when there are no remaining entries', () => {
+  givenStorage({ [STORAGE_KEY]: currentJson });
+  expect(storage.initializeSkies(sampleProject())).toBe('saved');
+  expect(storage.createSky(templateProject('work'))).toBe('saved');
+  const [first, second] = storage.listSkies();
+  expect(storage.deleteSky(second.id)).toBe('saved');
+  expect(storage.currentSky()).toMatchObject({ entry: { id: first.id } });
+  expect(storage.load()).toEqual({ kind: 'ok', project: storage.import(currentJson) });
+  expect(storage.deleteSky(first.id)).toBe('saved');
+  expect(storage.initializeSkies(sampleProject())).toBe('saved');
+  expect(storage.listSkies()).toEqual([]);
+  expect(storage.currentSky()).toMatchObject({ entry: null, deletedTitle: first.title });
+  expect(storage.saveSky(first.id, sampleProject())).toBe('refused');
+  expect(storage.restoreSky()).toBe('saved');
+  expect(storage.currentSky()).toMatchObject({ entry: { id: first.id }, deletedTitle: null });
+});
+
+it('refuses to overwrite changes made to the same sky in another tab', () => {
+  givenStorage({});
+  const original = sampleProject();
+  expect(storage.createSky(original)).toBe('saved');
+  const [sky] = storage.listSkies();
+  const edited = { ...original, thesis: { ...original.thesis, title: 'Updated elsewhere' } };
+  expect(storage.saveSky(sky.id, edited, original)).toBe('saved');
+  expect(storage.saveSky(sky.id, templateProject('work'), original)).toBe('refused');
+  expect(storage.loadSky(sky.id)).toEqual(edited);
+});
+
+it('creates an imported sky alongside the current sky, even for the same source file', () => {
+  givenStorage({ [STORAGE_KEY]: currentJson });
+  expect(storage.initializeSkies(sampleProject())).toBe('saved');
+  const [first] = storage.listSkies();
+  const imported = storage.import(currentJson);
+  expect(storage.createSky(imported)).toBe('saved');
+  const [before, after] = storage.listSkies();
+  expect(before).toEqual(first);
+  expect(after.id).not.toBe(first.id);
+  expect(storage.loadSky(first.id)).toEqual(imported);
+  expect(storage.loadSky(after.id)).toEqual(imported);
+  expect(storage.currentSky()).toMatchObject({ entry: { id: after.id, project: imported } });
+});
+
+it('preserves newer skies anywhere in the collection, including the deletion recovery', () => {
+  const map = givenStorage({});
+  expect(storage.createSky(sampleProject())).toBe('saved');
+  expect(storage.createSky(templateProject('work'))).toBe('saved');
+  const [first, second] = storage.listSkies();
+  expect(storage.deleteSky(first.id)).toBe('saved');
+  const collection = JSON.parse(map.get(SKIES_KEY)!);
+  collection.deleted.entry.project = JSON.parse(futureJson);
+  const newer = JSON.stringify(collection);
+  map.set(SKIES_KEY, newer);
+  expect(storage.currentSky()).toEqual({ kind: 'newer' });
+  expect(storage.createSky(sampleProject())).toBe('newer');
+  expect(storage.saveSky(second.id, sampleProject())).toBe('newer');
+  expect(storage.deleteSky(second.id)).toBe('newer');
+  expect(storage.restoreSky()).toBe('newer');
+  expect(map.get(SKIES_KEY)).toBe(newer);
+});
+
+it('keeps the active selection and skies when the collection write fails', () => {
+  const map = givenStorage({ [STORAGE_KEY]: currentJson });
+  expect(storage.initializeSkies(sampleProject())).toBe('saved');
+  const [first] = storage.listSkies();
+  const before = [...map.entries()];
+  vi.spyOn(localStorage, 'setItem').mockImplementation((key, value) => {
+    if (key === SKIES_KEY) throw new Error('quota exceeded');
+    map.set(key, value);
+  });
+  expect(storage.createSky(templateProject('work'))).toBe('refused');
+  expect(storage.deleteSky(first.id)).toBe('refused');
+  expect([...map.entries()]).toEqual(before);
+  expect(storage.currentSky()).toMatchObject({ entry: { id: first.id }, deletedTitle: null });
 });

@@ -4,10 +4,10 @@
  * localStorage; everything goes through the storage adapter in storage.ts.
  * Nothing is sent anywhere. A saved .json file is the only backup.
  */
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { type Project } from './model';
 import { sampleProject } from './sample';
-import { STORAGE_KEY, storage } from './storage';
+import { type SaveResult, STORAGE_KEY, storage } from './storage';
 
 export { STORAGE_KEY };
 const DRAFT_KEY = 'asterism.draft.v1';
@@ -19,14 +19,8 @@ export const NEWER_SKY_MESSAGE =
 
 /** The sky to open, and whether a newer sky in storage had to be left alone. */
 export function loadProjectState(): { project: Project; newerSky: boolean } {
-  // A tour was left halfway: put back the thesis from before it.
-  // (App clears the snapshot once it has loaded.)
-  const interrupted = peekTourSnapshot();
   const stored = storage.load('sky');
-  const newerSky = stored.kind === 'newer';
-  if (interrupted) return { project: interrupted, newerSky };
-  // Empty, unreadable or newer storage: fall back to the sample rather than crash.
-  return { project: stored.kind === 'ok' ? stored.project : sampleProject(), newerSky };
+  return { project: stored.kind === 'ok' ? stored.project : sampleProject(), newerSky: stored.kind === 'newer' };
 }
 
 export function loadProject(): Project {
@@ -38,17 +32,65 @@ export function storeProject(p: Project): boolean {
   return storage.save(p) === 'saved';
 }
 
+function currentSkyState(sample: Project, result: SaveResult = 'saved') {
+  const current = storage.currentSky();
+  const persisted = current.kind === 'ok' ? current.entry?.project ?? null : null;
+  return {
+    id: current.kind === 'ok' ? current.entry?.id ?? null : null,
+    project: persisted ?? sample,
+    persisted,
+    saved: current.kind === 'ok' && result === 'saved',
+    newerSky: current.kind === 'newer' || result === 'newer',
+    deletedTitle: current.kind === 'ok' ? current.deletedTitle : null,
+  };
+}
+
 export function useProject() {
-  const [initial] = useState(loadProjectState);
-  const [project, setProject] = useState<Project>(initial.project);
-  const [saved, setSaved] = useState(true);
-  const [newerSky, setNewerSky] = useState(initial.newerSky);
+  const [sample] = useState(sampleProject);
+  const [state, setState] = useState(() => currentSkyState(sample));
+  const latest = useRef(state);
+  const initialized = useRef(false);
+  const show = (next: typeof state) => {
+    latest.current = next;
+    setState(next);
+  };
+
   useEffect(() => {
-    const result = storage.save(project);
-    setSaved(result === 'saved');
-    setNewerSky(result === 'newer');
-  }, [project]);
-  return { project, setProject, saved, newerSky };
+    if (initialized.current) return;
+    initialized.current = true;
+    const next = currentSkyState(sample, storage.initializeSkies(sample));
+    latest.current = next;
+    setState(next);
+  }, [sample]);
+
+  const setProject = (change: Project | ((p: Project) => Project)) => {
+    const before = latest.current;
+    const project = typeof change === 'function' ? change(before.project) : change;
+    const result = before.id ? storage.saveSky(before.id, project, before.persisted ?? undefined) : storage.createSky(project);
+    if (!before.id && result === 'saved') show({ ...currentSkyState(sample), project });
+    else show({
+      ...before,
+      project,
+      persisted: result === 'saved' ? project : before.persisted,
+      saved: result === 'saved',
+      newerSky: result === 'newer',
+    });
+  };
+
+  /** Keep the displayed sky available for export if a write was refused. */
+  const changeSkies = (action: () => SaveResult) => {
+    if (!latest.current.saved) return null;
+    const result = action();
+    if (result !== 'saved') {
+      if (result === 'newer') show({ ...latest.current, saved: false, newerSky: true });
+      return null;
+    }
+    const next = currentSkyState(sample);
+    show(next);
+    return next;
+  };
+
+  return { ...state, setProject, changeSkies };
 }
 
 export function loadDraft(): string | null {
@@ -164,18 +206,9 @@ export function markTourSeen(): void {
   setFlag(TOUR_KEY, 'seen');
 }
 
-/**
- * The thesis that was open when the tour started. The tour runs on a fresh
- * sample; this is kept so it can be put back even if the tab is closed
- * halfway through the tour.
- */
+/** The Step 4.2 tour snapshot format, supported for recovery during migration. */
 export function saveTourSnapshot(p: Project): void {
   storage.save(p, 'tour-snapshot'); // a newer snapshot is kept as it is
-}
-
-export function peekTourSnapshot(): Project | null {
-  const snap = storage.load('tour-snapshot');
-  return snap.kind === 'ok' ? snap.project : null;
 }
 
 export function clearTourSnapshot(): void {

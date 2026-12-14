@@ -35,6 +35,7 @@ States come from fixed rules, never from AI. The rules are in `src/rules.ts`:
 - **Sources:** every source and how much of it you have read.
 - **Draft check:** paste a draft to find wording copied six or more words in a row, quotes, claims not in your record, unread sources, and figures with no source.
 - **Save and open:** save a copy of everything as a `.json` file (star positions included) and open it again later.
+- **Multiple skies:** open **Menu → Skies** to switch, create, or delete a sky. You can undo the most recent sky deletion there, even after a reload. Your previous local sky becomes the first entry automatically. JSON files open as separate skies by default. To replace the current sky, use **Menu → Replace from a file** and download its backup first.
 
 The sample thesis loads on first visit, at **0 holds · 11 thin · 2 open**.
 
@@ -85,7 +86,8 @@ src/
   rules.ts        the fixed HOLDS / THIN / OPEN rules, counts, next steps
   sample.ts       the sample thesis
   draftCheck.ts   Draft check
-  store.ts        localStorage, .json save / open, tour snapshot
+  storage.ts      local sky collection and preferences
+  store.ts        React persistence and .json save / open
   App.tsx         the app shell, menu, tour flow
   views/          SkyMap, Sheet (cards), Search, Tour, Ledger, Sources, DraftCheck, forms
 e2e/              Playwright acceptance tests, one file per step
@@ -96,8 +98,8 @@ asterism-*.md     the build specs, one per step
 ## Architecture
 
 - **Core engine:** `src/rules.ts`, on top of the data model in `src/model.ts`. It decides HOLDS / THIN / OPEN, counts, weakest-first order, next steps, and the "What if I read this?" preview (`whatIfRead`). It imports nothing from React, the DOM or storage, so the same record always gives the same answer, in the browser or in plain Node (`src/core.test.ts`).
-- **Storage adapter:** `src/storage.ts` is the only code that touches `localStorage`. It has one interface (load / save / export / import, plus small preferences), today over `localStorage`, with the same key and `schemaVersion: 1` format as before. A sky saved by a newer Asterism is reported as such and never overwritten. `src/store.ts` and the UI go through it.
-- **Deliberately not built yet:** a server, accounts or sharing, IndexedDB, more than one sky, a generic graph model, and CI.
+- **Storage adapter:** `src/storage.ts` is the only code that touches `localStorage`. It manages the local collection and active selection. Every sky and exported backup still uses `schemaVersion: 1`. A sky saved by a newer Asterism is reported as such and never overwritten. `src/store.ts` and the UI go through it.
+- **Deliberately not built yet:** a server, accounts or sharing, IndexedDB, a generic graph model, and CI.
 
 ## Build steps
 

@@ -30,8 +30,8 @@ import {
 } from './rules';
 import { sampleProject } from './sample';
 import { downloadSkyPicture } from './skyPicture';
+import { storage } from './storage';
 import {
-  clearTourSnapshot,
   copyText,
   downloadProject,
   downloadText,
@@ -41,7 +41,6 @@ import {
   markWelcomeSeen,
   NEWER_SKY_MESSAGE,
   readProjectFile,
-  saveTourSnapshot,
   setLegendShown,
   useProject,
   welcomeSeen,
@@ -56,6 +55,7 @@ import { SkyMap } from './views/SkyMap';
 import { Sources } from './views/Sources';
 import { type TourStep, TourBubble } from './views/Tour';
 import { Welcome } from './views/Welcome';
+import { Skies } from './views/Skies';
 
 type View = 'sky' | 'ledger' | 'sources' | 'draft';
 const VIEWS: { id: View; name: string; short: string }[] = [
@@ -92,6 +92,13 @@ type ConnectionNotice = {
   undo?: ConnectionAction;
 };
 
+interface PendingSky {
+  project: Project;
+  note: string;
+  fromFile?: boolean;
+  editTitle?: boolean;
+}
+
 /** The tour's blue star: a THIN point whose own proof is not read. */
 function tourTarget(p: Project): { claimId: string; sourceId: string } | null {
   const a = assess(p);
@@ -105,7 +112,10 @@ function tourTarget(p: Project): { claimId: string; sourceId: string } | null {
 const reducedMotion = () => typeof window !== 'undefined' && window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
 
 export default function App() {
-  const { project, setProject, saved, newerSky } = useProject();
+  const { project: savedProject, id: skyId, setProject: setSavedProject, saved, newerSky, changeSkies, deletedTitle } = useProject();
+  const [tourProject, setTourProject] = useState<Project | null>(null);
+  const project = tourProject ?? savedProject;
+  const setProject = tourProject ? setTourProject : setSavedProject;
   const a = useMemo(() => assess(project), [project]);
   const [view, setView] = useState<View>('sky');
   const [selected, setSelected] = useState<string | null>(null);
@@ -116,6 +126,7 @@ export default function App() {
   const [focusSource, setFocusSource] = useState<string | null>(null);
   const [editing, setEditing] = useState<Editing>(null);
   const [menuOpen, setMenuOpen] = useState(false);
+  const [skiesOpen, setSkiesOpen] = useState(false);
   const [plusOpen, setPlusOpen] = useState(false);
   const [message, setMessage] = useState<string | null>(null);
   const [flash, setFlash] = useState<{ text: string; t: number } | null>(null);
@@ -125,22 +136,34 @@ export default function App() {
   const [welcomeMode, setWelcomeMode] = useState<'start' | 'choose'>('start');
   /** What opened the welcome, so closing it (or cancelling a replace) puts focus back there. */
   const welcomeFrom = useRef<HTMLElement | null>(null);
-  const [pendingReplace, setPendingReplace] = useState<null | (() => void)>(null);
+  const [pendingReplace, setPendingReplace] = useState<PendingSky | null>(null);
   const [legendOpen, setLegendOpen] = useState(legendShown);
   const [addHere, setAddHere] = useState<{ world: StarPosition; screen: { x: number; y: number } } | null>(null);
   const [bursts, setBursts] = useState<Record<string, number>>({});
   const [newLinks, setNewLinks] = useState<Record<string, number>>({});
   const [connectionNotice, setConnectionNotice] = useState<ConnectionNotice | null>(null);
+  const [editUndo, setEditUndo] = useState<{ before: Project; after: Project; text: string } | null>(null);
   const [born, setBorn] = useState<Record<string, number>>({});
   /** Bumped whenever the whole sky is replaced, so no burst fires for a sky that was swapped in. */
   const [epoch, setEpoch] = useState(0);
-  const tourSnapshot = useRef<Project | null>(null);
   const fileInput = useRef<HTMLInputElement>(null);
+  const replaceInput = useRef<HTMLInputElement>(null);
   const menuButton = useRef<HTMLButtonElement>(null);
 
-  const update = (fn: (p: Project) => Project) => setProject((p) => fn(p));
+  const update = (fn: (p: Project) => Project) => {
+    setEditUndo(null);
+    if (tourProject) setTourProject((p) => p && fn(p));
+    else setSavedProject(fn);
+  };
   const onSheetHeight = useCallback((h: number) => setSheetH(h), []);
   const say = (text: string) => setFlash({ text, t: Date.now() });
+
+  const recoverableEdit = (text: string, change: (p: Project) => Project) => {
+    const after = change(project);
+    setProject(after);
+    setEditUndo({ before: project, after, text });
+  };
+  const canUndoEdit = editUndo && editUndo.after === project;
 
   useEffect(() => {
     if (!flash) return;
@@ -205,10 +228,17 @@ export default function App() {
   /* ------------------------------------------------------------- points */
 
   const saveClaim = (c: Claim) => {
-    update((p) => {
+    const previous = project.claims.find((point) => point.id === c.id);
+    const removesSupport = previous && (
+      previous.sourceIds.some((id) => !c.sourceIds.includes(id)) ||
+      previous.restsOnClaimIds.some((id) => !c.restsOnClaimIds.includes(id))
+    );
+    const change = (p: Project) => {
       const exists = p.claims.some((x) => x.id === c.id);
       return { ...p, claims: exists ? p.claims.map((x) => (x.id === c.id ? c : x)) : [...p.claims, c] };
-    });
+    };
+    if (removesSupport) recoverableEdit('Point updated.', change);
+    else update(change);
     setEditing(null);
     if (view === 'sky') openAndFly(c.id);
   };
@@ -231,7 +261,7 @@ export default function App() {
   const deleteClaim = (id: string) => {
     const c = project.claims.find((x) => x.id === id);
     if (!c || !confirm(`Delete the point “${claimName(c)}”? Points that rest on it will no longer rest on it, and its notes go too.`)) return;
-    update((p) => {
+    recoverableEdit('Point deleted.', (p) => {
       const starPositions = { ...p.starPositions };
       delete starPositions[id];
       return {
@@ -297,7 +327,10 @@ export default function App() {
   /* ------------------------------------------------------------ proof */
 
   const saveSource = (s: Source, backs: string[]) => {
-    update((p) => {
+    const previous = project.sources.find((source) => source.id === s.id);
+    const removesPassage = previous?.savedPassages.some((passage) => !s.savedPassages.some((saved) => saved.id === passage.id));
+    const removesSupport = project.claims.some((c) => c.sourceIds.includes(s.id) && !backs.includes(c.id));
+    const change = (p: Project) => {
       const exists = p.sources.some((x) => x.id === s.id);
       return {
         ...p,
@@ -309,7 +342,9 @@ export default function App() {
           return { ...c, sourceIds: want ? [...c.sourceIds, s.id] : c.sourceIds.filter((x) => x !== s.id) };
         }),
       };
-    });
+    };
+    if (removesPassage || removesSupport) recoverableEdit('Proof updated.', change);
+    else update(change);
     setEditing(null);
   };
 
@@ -321,7 +356,7 @@ export default function App() {
   const deleteSource = (id: string) => {
     const s = project.sources.find((x) => x.id === id);
     if (!s || !confirm(`Delete the proof “${sourceName(s)}”? Points backed by it will lose it.`)) return;
-    update((p) => ({
+    recoverableEdit('Proof deleted.', (p) => ({
       ...p,
       sources: p.sources.filter((x) => x.id !== id),
       claims: p.claims.map((c) => ({ ...c, sourceIds: c.sourceIds.filter((x) => x !== id) })),
@@ -337,7 +372,7 @@ export default function App() {
   const deleteNote = (id: string) => {
     const n = project.notes.find((x) => x.id === id);
     if (!n || !confirm(`Delete the note “${clip(n.title || n.text, 40)}”?`)) return;
-    update((p) => ({ ...p, notes: p.notes.filter((x) => x.id !== id) }));
+    recoverableEdit('Note deleted.', (p) => ({ ...p, notes: p.notes.filter((x) => x.id !== id) }));
   };
 
   /* --------------------------------------------------------------- tour */
@@ -347,6 +382,7 @@ export default function App() {
     const target = tourTarget(fresh);
     if (!target) return;
     setConnectionNotice(null);
+    setEditUndo(null);
     setWelcomeOpen(false);
     markWelcomeSeen();
     setMenuOpen(false);
@@ -359,40 +395,29 @@ export default function App() {
     if (tour) {
       // Already touring: start again from step 1. The sky put aside at the
       // start stays put aside, and still comes back at the end.
-      setProject(fresh);
+      setTourProject(fresh);
       setTour({ ...tour, ...target, step: 'idea' });
       return;
     }
-    tourSnapshot.current = project;
-    saveTourSnapshot(project);
     markTourSeen();
-    setProject(fresh);
+    setTourProject(fresh);
     setView('sky');
     setTour({ step: 'idea', ...target, ownAside: project.thesis.id !== fresh.thesis.id || !isPristine(project) });
   };
 
   /** Ends the tour. With restore, the sky from before the tour comes back. */
   const endTour = (restore: boolean) => {
-    if (restore && tourSnapshot.current) {
-      setConnectionNotice(null);
-      setProject(tourSnapshot.current);
+    setConnectionNotice(null);
+    setEditUndo(null);
+    if (restore) {
       setEpoch((e) => e + 1);
       setResetNonce((n) => n + 1);
-    }
-    tourSnapshot.current = null;
-    clearTourSnapshot();
+    } else if (tourProject) setSavedProject(tourProject);
+    setTourProject(null);
     setTour(null);
     setSelected(null);
     setPreview(null);
   };
-
-  // A snapshot left by a tour that was cut short has already been put back by loadProject.
-  const started = useRef(false);
-  useEffect(() => {
-    if (started.current) return;
-    started.current = true;
-    clearTourSnapshot();
-  }, []);
 
   // Step 5: once the card has gone, centre the gold star in the open sky.
   const flyAfterCard = useRef<string | null>(null);
@@ -445,51 +470,107 @@ export default function App() {
 
   /* ------------------------------------------------------- the whole sky */
 
-  /** Anything that replaces the whole sky ends a tour first, putting the user's own work back. */
-  const leaveTour = () => {
+  const resetSkyView = () => {
     if (tour) endTour(true);
-  };
-  /** The sky that counts as the user's: the one put aside during a tour. */
-  const ownSky = () => (tour && tourSnapshot.current) || project;
-
-  const replaceWith = (p: Project, note: string) => {
     setConnectionNotice(null);
-    setProject(p);
+    setEditUndo(null);
     setEpoch((e) => e + 1);
     setSelected(null);
     setPreview(null);
     setFocusSource(null);
     setAddHere(null);
-    say(note);
+    setFlyTo(null);
+    flyAfterCard.current = null;
+    setBursts({});
+    setNewLinks({});
+    setBorn({});
+    setPlusOpen(false);
+    setEditing(null);
     setResetNonce((n) => n + 1);
   };
 
-  const onOpenFile = async (e: ChangeEvent<HTMLInputElement>) => {
+  const closeSkies = (restoreFocus = true) => {
+    setSkiesOpen(false);
+    if (restoreFocus) requestAnimationFrame(() => menuButton.current?.focus());
+  };
+
+  const skyChangeFailed = () => {
+    if (skiesOpen) closeSkies();
+    setMessage('This browser could not save that change to your skies. Use the menu to save a copy of the current sky.');
+  };
+
+  const applySky = (next: PendingSky, replace = false) => {
+    const result = changeSkies(() => replace && skyId
+      ? storage.saveSky(skyId, next.project, savedProject)
+      : storage.createSky(next.project));
+    if (!result) return skyChangeFailed();
+    resetSkyView();
+    if (replace && !next.fromFile && skyId === result.id) {
+      setEditUndo({ before: savedProject, after: result.project, text: 'Sky replaced.' });
+    }
+    if (!next.fromFile) setView('sky');
+    if (next.editTitle) setEditing({ kind: 'thesis' });
+    say(next.note);
+  };
+
+  const onOpenFile = async (e: ChangeEvent<HTMLInputElement>, replace = false) => {
     const file = e.target.files?.[0];
     e.target.value = '';
     if (!file) return;
     try {
       const p = await readProjectFile(file);
-      const apply = () => { leaveTour(); replaceWith(p, `Opened ${file.name}: ${p.claims.length} points, ${p.sources.length} pieces of proof.`); };
-      if (!isPristine(ownSky())) { markWelcomeSeen(); setWelcomeOpen(false); setPendingReplace(() => apply); } else apply();
+      offerSky({
+        project: p,
+        note: `Opened ${file.name}: ${p.claims.length} points, ${p.sources.length} pieces of proof.`,
+        fromFile: true,
+      }, replace);
     } catch (err) {
       setMessage(err instanceof Error ? err.message : 'That file could not be opened.');
     }
   };
 
+  const offerSky = (next: PendingSky, replace = false) => {
+    markWelcomeSeen();
+    setWelcomeOpen(false);
+    if (skyId && (replace || !isPristine(savedProject))) setPendingReplace(next);
+    else applySky(next);
+  };
+
   const startSky = (t: TemplateId) => {
-    const apply = () => {
-      markWelcomeSeen(); setWelcomeOpen(false); leaveTour(); setView('sky'); replaceWith(
-      templateProject(t),
-      t === 'blank' ? 'A blank sky. Write your big idea, then tap empty sky to add points.' : 'Example points: tap any to change it, or tap empty sky to add your own.',
-      ); if (t === 'blank') setEditing({ kind: 'thesis' });
-    };
-    if (!isPristine(ownSky())) { markWelcomeSeen(); setWelcomeOpen(false); setPendingReplace(() => apply); } else apply();
+    offerSky({
+      project: templateProject(t),
+      note: t === 'blank' ? 'A blank sky. Write your big idea, then tap empty sky to add points.' : 'Example points: tap any to change it, or tap empty sky to add your own.',
+      editTitle: t === 'blank',
+    });
   };
 
   const onSample = () => {
-    const apply = () => { markWelcomeSeen(); setWelcomeOpen(false); leaveTour(); replaceWith(sampleProject(), 'The sample: a real thesis, held to its own rules.'); };
-    if (!isPristine(ownSky())) { markWelcomeSeen(); setWelcomeOpen(false); setPendingReplace(() => apply); } else apply();
+    offerSky({ project: sampleProject(), note: 'The sample: a real thesis, held to its own rules.' });
+  };
+
+  const switchSky = (id: string) => {
+    if (!changeSkies(() => storage.selectSky(id))) return skyChangeFailed();
+    closeSkies();
+    resetSkyView();
+    setView('sky');
+  };
+
+  const deleteSky = (id: string, title: string) => {
+    if (!confirm(`Delete “${title || 'Untitled sky'}”? You can undo the most recent sky deletion from Skies.`)) return false;
+    if (!changeSkies(() => storage.deleteSky(id))) {
+      skyChangeFailed();
+      return false;
+    }
+    if (id === skyId) {
+      resetSkyView();
+      setView('sky');
+    }
+    return true;
+  };
+
+  const restoreSky = () => {
+    if (!changeSkies(storage.restoreSky)) return skyChangeFailed();
+    if (!skyId) resetSkyView();
   };
 
   const closeWelcome = useCallback(() => {
@@ -575,7 +656,7 @@ export default function App() {
   // Escape closes the newest thing open (when no form is open).
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
-      if (e.defaultPrevented || e.key !== 'Escape' || editing || welcomeOpen || pendingReplace) return;
+      if (e.defaultPrevented || e.key !== 'Escape' || editing || welcomeOpen || pendingReplace || skiesOpen) return;
       if (menuOpen) setMenuOpen(false);
       else if (plusOpen) setPlusOpen(false);
       else if (addHere) setAddHere(null);
@@ -646,7 +727,7 @@ export default function App() {
             onClick={(e) => {
               // Always a way back to the templates: a preview is dropped (it was never
               // saved), and a tour ends the way "Start my own" ends it, putting back
-              // the sky from before the tour; then the usual backup/replace check runs.
+              // the sky from before the tour.
               const from = e.currentTarget;
               if (tour) endTour(true);
               if (preview) setPreview(null);
@@ -688,6 +769,9 @@ export default function App() {
             <>
               <div className="menu-scrim" onClick={() => setMenuOpen(false)} />
               <div className="menu" role="menu" aria-label="Sky menu">
+                <button role="menuitem" type="button" onClick={menuAct(() => setSkiesOpen(true))}>
+                  Skies
+                </button>
                 <button role="menuitem" type="button" onClick={menuAct(() => openWelcome('start'))}>
                   Start a new sky
                 </button>
@@ -704,6 +788,11 @@ export default function App() {
                 <button role="menuitem" type="button" onClick={menuAct(() => fileInput.current?.click())}>
                   Open a file
                 </button>
+                {skyId && (
+                  <button role="menuitem" type="button" onClick={menuAct(() => replaceInput.current?.click())}>
+                    Replace from a file
+                  </button>
+                )}
                 <hr />
                 <p className="menu-head">Take it with you</p>
                 <button role="menuitem" type="button" onClick={menuAct(downloadMarkdown)}>
@@ -721,7 +810,7 @@ export default function App() {
                   Take the tour
                 </button>
                 {hasMoved && (
-                  <button role="menuitem" type="button" onClick={menuAct(() => update((p) => ({ ...p, starPositions: {} })))}>
+                  <button role="menuitem" type="button" onClick={menuAct(() => recoverableEdit('Star positions reset.', (p) => ({ ...p, starPositions: {} })))}>
                     Put the stars back in place
                   </button>
                 )}
@@ -732,6 +821,7 @@ export default function App() {
             </>
           )}
           <input ref={fileInput} type="file" accept=".json,application/json" hidden onChange={onOpenFile} data-testid="open-file" />
+          <input ref={replaceInput} type="file" accept=".json,application/json" hidden onChange={(e) => void onOpenFile(e, true)} />
         </div>
       </header>
 
@@ -966,7 +1056,7 @@ export default function App() {
         </main>
       )}
 
-      {(flash || message || connectionNotice) && (
+      {(flash || message || connectionNotice || canUndoEdit) && (
         <div className={`notices${sky ? '' : ' on-page'}`} style={sky ? { bottom: sheetH + 92 + (plusOpen ? 96 : 0) } : undefined}>
           {message && (
             <p className="toast" role="status" data-testid="message">
@@ -988,24 +1078,52 @@ export default function App() {
               {connectionNotice.undo && <button type="button" className="linkish" onClick={undoConnection}>Undo</button>}
             </p>
           )}
+          {canUndoEdit && (
+            <p className="toast conn-toast" role="status" data-testid="edit-notice">
+              {editUndo.text}{' '}
+              <button type="button" className="linkish" onClick={() => {
+                setProject(editUndo.before);
+                setEditUndo(null);
+                say('Change undone.');
+              }}>Undo</button>
+            </p>
+          )}
         </div>
       )}
 
+      {skiesOpen && (
+        <Skies
+          skies={storage.listSkies()}
+          currentId={skyId}
+          deletedTitle={deletedTitle}
+          onOpen={switchSky}
+          onDelete={deleteSky}
+          onRestore={restoreSky}
+          onClose={closeSkies}
+          onNew={() => {
+            closeSkies(false);
+            if (tour) endTour(true);
+            if (preview) setPreview(null);
+            openWelcome('choose', menuButton.current);
+          }}
+        />
+      )}
       {welcomeOpen && <Welcome key={welcomeMode} choosing={welcomeMode === 'choose'} onPick={startSky} onTour={startTour} onSample={onSample} onClose={closeWelcome} />}
       {pendingReplace && (
         <ReplaceDialog
-          onBackup={() => downloadProject(ownSky())}
+          fromFile={pendingReplace.fromFile}
+          onBackup={() => downloadProject(savedProject)}
           onCancel={() => {
             setPendingReplace(null);
             const back = welcomeFrom.current?.isConnected ? welcomeFrom.current : menuButton.current;
             welcomeFrom.current = null;
             back?.focus();
           }}
-          onReplace={() => {
+          onApply={(replace) => {
             setPendingReplace(null);
             welcomeFrom.current = null;
             menuButton.current?.focus();
-            pendingReplace();
+            applySky(pendingReplace, replace);
           }}
         />
       )}
@@ -1061,9 +1179,15 @@ function newPoint(project: Project, text: string): Claim {
   return { id: newId('c'), thesisId: project.thesis.id, text: text.trim(), label: '', type: 'MINE', restsOnClaimIds: [], sourceIds: [] };
 }
 
-function ReplaceDialog({ onBackup, onCancel, onReplace }: { onBackup: () => void; onCancel: () => void; onReplace: () => void }) {
+function ReplaceDialog({ fromFile, onBackup, onCancel, onApply }: {
+  fromFile?: boolean;
+  onBackup: () => void;
+  onCancel: () => void;
+  onApply: (replace: boolean) => void;
+}) {
   const ref = useRef<HTMLDialogElement>(null);
   const cancelButton = useRef<HTMLButtonElement>(null);
+  const [backedUp, setBackedUp] = useState(false);
   useEffect(() => {
     const dialog = ref.current!;
     dialog.showModal();
@@ -1083,10 +1207,13 @@ function ReplaceDialog({ onBackup, onCancel, onReplace }: { onBackup: () => void
       }}
     >
       <h2 id="replace-title">Keep a copy of this sky?</h2>
-      <p>This sky has your edits. You can download a backup before deciding whether to replace it.</p>
+      <p>{fromFile
+        ? 'Open the file as a new sky, or download a backup before replacing the current sky.'
+        : 'Keep the current sky and start another, or download a backup before replacing it.'}</p>
       <div className="form-actions">
-        <button type="button" className="btn" onClick={onBackup}>Download .json backup</button>
-        <button type="button" className="btn pri" onClick={() => { ref.current?.close(); onReplace(); }}>Replace</button>
+        <button type="button" className="btn pri" onClick={() => { ref.current?.close(); onApply(false); }}>Keep both</button>
+        <button type="button" className="btn" onClick={() => { onBackup(); setBackedUp(true); }}>Download .json backup</button>
+        <button type="button" className="btn" disabled={fromFile && !backedUp} onClick={() => { ref.current?.close(); onApply(true); }}>Replace</button>
         <button ref={cancelButton} type="button" className="btn" onClick={() => { ref.current?.close(); onCancel(); }}>Cancel</button>
       </div>
     </dialog>

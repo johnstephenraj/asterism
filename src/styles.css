@@ -129,6 +129,14 @@ mark.fine { border-color: var(--gold); background: #f3d58a14; }
 .modal.replace-modal { margin: auto; width: min(540px, calc(100% - 32px)); color: var(--ink); }
 .replace-modal::backdrop { background: #000a; }
 .replace-modal .form-actions { flex-wrap: wrap; }
+.replace-modal .btn:disabled { opacity: .45; cursor: not-allowed; }
+.skies-modal { max-height: calc(100dvh - 32px); overflow: auto; }
+.skies-list { list-style: none; padding: 0; margin: 12px 0; }
+.skies-list li, .skies-undo { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 10px 0; }
+.skies-list li { border-top: 1px solid var(--line); }
+.skies-list li > div:first-child, .skies-undo > span { min-width: 0; overflow-wrap: anywhere; }
+.skies-count { display: block; color: var(--ink-2); font-size: 12px; }
+.skies-actions { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 4px; flex: 0 0 auto; }
 .modal { width: min(680px, 100%); background: var(--panel); border: 1px solid var(--line); border-radius: 16px; padding: 20px 22px; }
 .modal-head { display: flex; justify-content: space-between; align-items: center; margin-bottom: 12px; }
 .modal-head h2 { font: 400 20px var(--serif); }

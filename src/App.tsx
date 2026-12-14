@@ -18,7 +18,16 @@ import {
   sourceName,
 } from './model';
 import { agentSummary, toMarkdown } from './exportText';
-import { type PlainAction, assess, countLine, plainAction, progress, weakestFirst } from './rules';
+import {
+  type PlainAction,
+  assess,
+  countLine,
+  plainAction,
+  progress,
+  weakestFirst,
+  whatIfRead,
+  withReadingLevel,
+} from './rules';
 import { sampleProject } from './sample';
 import { downloadSkyPicture } from './skyPicture';
 import {
@@ -30,6 +39,7 @@ import {
   legendShown,
   markTourSeen,
   markWelcomeSeen,
+  NEWER_SKY_MESSAGE,
   readProjectFile,
   saveTourSnapshot,
   setLegendShown,
@@ -82,10 +92,6 @@ type ConnectionNotice = {
   undo?: ConnectionAction;
 };
 
-function withLevel(p: Project, sourceId: string, level: ReadingLevel): Project {
-  return { ...p, sources: p.sources.map((s) => (s.id === sourceId ? { ...s, readingLevel: level } : s)) };
-}
-
 /** The tour's blue star: a THIN point whose own proof is not read. */
 function tourTarget(p: Project): { claimId: string; sourceId: string } | null {
   const a = assess(p);
@@ -99,7 +105,7 @@ function tourTarget(p: Project): { claimId: string; sourceId: string } | null {
 const reducedMotion = () => typeof window !== 'undefined' && window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
 
 export default function App() {
-  const { project, setProject, saved } = useProject();
+  const { project, setProject, saved, newerSky } = useProject();
   const a = useMemo(() => assess(project), [project]);
   const [view, setView] = useState<View>('sky');
   const [selected, setSelected] = useState<string | null>(null);
@@ -150,13 +156,11 @@ export default function App() {
 
   /* ------------------------------------------------------------ preview */
 
-  const previewProject = useMemo(() => (preview ? withLevel(project, preview, 'READ') : null), [project, preview]);
-  const pa = useMemo(() => (previewProject ? assess(previewProject) : null), [previewProject]);
-  const previewChanged = useMemo(() => {
-    const out = new Set<string>();
-    if (pa) for (const c of project.claims) if (pa.byId[c.id].state !== a.byId[c.id].state) out.add(c.id);
-    return out;
-  }, [pa, a, project.claims]);
+  // The what-if itself is worked out by the core rules (whatIfRead), never saved.
+  const whatIf = useMemo(() => (preview ? whatIfRead(project, preview, a) : null), [project, preview, a]);
+  const previewProject = whatIf?.project ?? null;
+  const pa = whatIf?.a ?? null;
+  const previewChanged = useMemo(() => whatIf?.changed ?? new Set<string>(), [whatIf]);
 
   /* ------------------------------------------------ "that point holds now" */
 
@@ -311,7 +315,7 @@ export default function App() {
 
   const setLevel = (id: string, level: ReadingLevel) => {
     setPreview(null);
-    update((p) => withLevel(p, id, level));
+    update((p) => withReadingLevel(p, id, level));
   };
 
   const deleteSource = (id: string) => {
@@ -423,7 +427,7 @@ export default function App() {
       setTour({ ...tour, step: 'click' });
     } else if (tour.step === 'missing') {
       // Back to step 4: the proof goes back to not read, so it can be marked again.
-      update((p) => withLevel(p, tour.sourceId, 'NOT_READ'));
+      update((p) => withReadingLevel(p, tour.sourceId, 'NOT_READ'));
       setSelected(tour.claimId);
       setTour({ ...tour, step: 'read' });
     }
@@ -731,7 +735,11 @@ export default function App() {
         </div>
       </header>
 
-      {!saved && (
+      {newerSky ? (
+        <p className="storage-warn" role="alert" data-testid="newer-sky">
+          {NEWER_SKY_MESSAGE}
+        </p>
+      ) : !saved && (
         <p className="storage-warn" role="alert">
           This browser refused to store your latest change. Save a copy from the menu now.
         </p>

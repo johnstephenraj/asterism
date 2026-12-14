@@ -18,6 +18,7 @@ import {
   type Claim,
   type ClaimState,
   type Project,
+  type ReadingLevel,
   type Source,
   LEVEL_INFO,
   claimName,
@@ -318,6 +319,33 @@ export function plainAction(project: Project, a: Assessment, claimId: string): P
   return target.type === 'MINE' && a.byId[target.id].state === 'OPEN'
     ? { label: 'Add a point', kind: 'add-point', claimId: target.id }
     : { label: 'Add your proof', kind: 'add-proof', claimId: target.id };
+}
+
+/* -------------------------------------------------- what if I read this? */
+
+/** The same record with one proof set to a new reading level. */
+export function withReadingLevel(project: Project, sourceId: string, level: ReadingLevel): Project {
+  return { ...project, sources: project.sources.map((s) => (s.id === sourceId ? { ...s, readingLevel: level } : s)) };
+}
+
+export interface WhatIf {
+  /** The record as it would be. Never saved by this function. */
+  project: Project;
+  a: Assessment;
+  /** The points whose state would change. */
+  changed: Set<string>;
+}
+
+/**
+ * "What if I read this?": the record with the proof marked Read, worked out
+ * by the same rules as a real mark, and the points that would change.
+ */
+export function whatIfRead(project: Project, sourceId: string, now: Assessment = assess(project)): WhatIf {
+  const next = withReadingLevel(project, sourceId, 'READ');
+  const a = assess(next);
+  const changed = new Set<string>();
+  for (const c of project.claims) if (a.byId[c.id].state !== now.byId[c.id].state) changed.add(c.id);
+  return { project: next, a, changed };
 }
 
 /** How many points hold, out of all of them. */

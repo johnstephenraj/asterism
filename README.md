@@ -93,6 +93,12 @@ public/fonts/     Syncopate, Newsreader, IBM Plex Mono (SIL Open Font License)
 asterism-*.md     the build specs, one per step
 ```
 
+## Architecture
+
+- **Core engine:** `src/rules.ts`, on top of the data model in `src/model.ts`. It decides HOLDS / THIN / OPEN, counts, weakest-first order, next steps, and the "What if I read this?" preview (`whatIfRead`). It imports nothing from React, the DOM or storage, so the same record always gives the same answer, in the browser or in plain Node (`src/core.test.ts`).
+- **Storage adapter:** `src/storage.ts` is the only code that touches `localStorage`. It has one interface (load / save / export / import, plus small preferences), today over `localStorage`, with the same key and `schemaVersion: 1` format as before. A sky saved by a newer Asterism is reported as such and never overwritten. `src/store.ts` and the UI go through it.
+- **Deliberately not built yet:** a server, accounts or sharing, IndexedDB, more than one sky, a generic graph model, and CI.
+
 ## Build steps
 
 | Step | What it added | Spec |

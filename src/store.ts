@@ -1,73 +1,62 @@
 /*
- * Persistence. The whole thesis lives in this browser's localStorage under
- * one key. Nothing is sent anywhere. A saved .json file is the only backup.
+ * The app's side of persistence: the React hook, the .json file and
+ * clipboard helpers, and the small preferences. None of it touches
+ * localStorage; everything goes through the storage adapter in storage.ts.
+ * Nothing is sent anywhere. A saved .json file is the only backup.
  */
 import { useEffect, useState } from 'react';
-import { type Project, hasNewerSchema, normalizeProject } from './model';
+import { type Project } from './model';
 import { sampleProject } from './sample';
+import { STORAGE_KEY, storage } from './storage';
 
-export const STORAGE_KEY = 'asterism.project.v1';
+export { STORAGE_KEY };
 const DRAFT_KEY = 'asterism.draft.v1';
 
-export function loadProject(): Project {
+/** Shown, instead of the storage-refused warning, while a newer sky is kept in this browser. */
+export const NEWER_SKY_MESSAGE =
+  'The sky saved in this browser was made by a newer version of Asterism, so it can’t open here yet. ' +
+  'It is unchanged, and nothing you do here will be saved over it.';
+
+/** The sky to open, and whether a newer sky in storage had to be left alone. */
+export function loadProjectState(): { project: Project; newerSky: boolean } {
   // A tour was left halfway: put back the thesis from before it.
   // (App clears the snapshot once it has loaded.)
   const interrupted = peekTourSnapshot();
-  if (interrupted) return interrupted;
-  try {
-    const raw = localStorage.getItem(STORAGE_KEY);
-    if (raw) return normalizeProject(JSON.parse(raw));
-  } catch {
-    // Unreadable storage: fall back to the sample rather than crash.
-  }
-  return sampleProject();
+  const stored = storage.load('sky');
+  const newerSky = stored.kind === 'newer';
+  if (interrupted) return { project: interrupted, newerSky };
+  // Empty, unreadable or newer storage: fall back to the sample rather than crash.
+  return { project: stored.kind === 'ok' ? stored.project : sampleProject(), newerSky };
 }
 
-/** Preserve an unreadable newer sky even when the app displays a fallback. */
-function storedSkyIsNewer(key: string): boolean {
-  const raw = localStorage.getItem(key);
-  if (raw === null) return false;
-  try {
-    return hasNewerSchema(JSON.parse(raw));
-  } catch {
-    return false;
-  }
+export function loadProject(): Project {
+  return loadProjectState().project;
 }
 
 /** Returns false when storage failed or already holds a newer sky. */
 export function storeProject(p: Project): boolean {
-  try {
-    if (storedSkyIsNewer(STORAGE_KEY)) return false;
-    localStorage.setItem(STORAGE_KEY, JSON.stringify(p));
-    return true;
-  } catch {
-    return false;
-  }
+  return storage.save(p) === 'saved';
 }
 
 export function useProject() {
-  const [project, setProject] = useState<Project>(loadProject);
+  const [initial] = useState(loadProjectState);
+  const [project, setProject] = useState<Project>(initial.project);
   const [saved, setSaved] = useState(true);
+  const [newerSky, setNewerSky] = useState(initial.newerSky);
   useEffect(() => {
-    setSaved(storeProject(project));
+    const result = storage.save(project);
+    setSaved(result === 'saved');
+    setNewerSky(result === 'newer');
   }, [project]);
-  return { project, setProject, saved };
+  return { project, setProject, saved, newerSky };
 }
 
 export function loadDraft(): string | null {
-  try {
-    return localStorage.getItem(DRAFT_KEY);
-  } catch {
-    return null;
-  }
+  return storage.getPref(DRAFT_KEY);
 }
 
 export function storeDraft(text: string): void {
-  try {
-    localStorage.setItem(DRAFT_KEY, text);
-  } catch {
-    /* ignore: the draft is a convenience, not part of the record */
-  }
+  storage.setPref(DRAFT_KEY, text);
 }
 
 /* ------------------------------------------------------------------ files */
@@ -90,7 +79,7 @@ export function fileName(p: Project): string {
 }
 
 export function downloadProject(p: Project): void {
-  downloadText(JSON.stringify(p, null, 2), fileName(p), 'application/json');
+  downloadText(storage.export(p), fileName(p), 'application/json');
 }
 
 export function downloadText(text: string, name: string, type: string): void {
@@ -106,14 +95,7 @@ export function downloadText(text: string, name: string, type: string): void {
 }
 
 export async function readProjectFile(file: File): Promise<Project> {
-  const text = await file.text();
-  let parsed: unknown;
-  try {
-    parsed = JSON.parse(text);
-  } catch {
-    throw new Error('This file is not valid JSON, so it cannot be an Asterism thesis.');
-  }
-  return normalizeProject(parsed);
+  return storage.import(await file.text());
 }
 
 /** Copies text to the clipboard. Returns false if the browser refused. */
@@ -143,20 +125,8 @@ export async function copyText(text: string): Promise<boolean> {
 
 /* ------------------------------------------------------ small preferences */
 
-function flag(key: string): string | null {
-  try {
-    return localStorage.getItem(key);
-  } catch {
-    return null;
-  }
-}
-function setFlag(key: string, value: string): void {
-  try {
-    localStorage.setItem(key, value);
-  } catch {
-    /* ignore */
-  }
-}
+const flag = (key: string) => storage.getPref(key);
+const setFlag = (key: string, value: string) => storage.setPref(key, value);
 
 const WELCOME_KEY = 'asterism.welcome.v1';
 const LEGEND_KEY = 'asterism.legend.v1';
@@ -185,22 +155,13 @@ export function markConnectHintSeen(): void {
 /* ------------------------------------------------------------------- tour */
 
 const TOUR_KEY = 'asterism.tour.v1';
-const TOUR_SNAPSHOT_KEY = 'asterism.tour.snapshot.v1';
 
 export function tourSeen(): boolean {
-  try {
-    return localStorage.getItem(TOUR_KEY) === 'seen';
-  } catch {
-    return true; // storage blocked: never nag
-  }
+  return storage.getPref(TOUR_KEY, 'seen') === 'seen'; // storage blocked: never nag
 }
 
 export function markTourSeen(): void {
-  try {
-    localStorage.setItem(TOUR_KEY, 'seen');
-  } catch {
-    /* ignore */
-  }
+  setFlag(TOUR_KEY, 'seen');
 }
 
 /**
@@ -209,28 +170,14 @@ export function markTourSeen(): void {
  * halfway through the tour.
  */
 export function saveTourSnapshot(p: Project): void {
-  try {
-    if (storedSkyIsNewer(TOUR_SNAPSHOT_KEY)) return;
-    localStorage.setItem(TOUR_SNAPSHOT_KEY, JSON.stringify(p));
-  } catch {
-    /* ignore */
-  }
+  storage.save(p, 'tour-snapshot'); // a newer snapshot is kept as it is
 }
 
 export function peekTourSnapshot(): Project | null {
-  try {
-    const raw = localStorage.getItem(TOUR_SNAPSHOT_KEY);
-    return raw ? normalizeProject(JSON.parse(raw)) : null;
-  } catch {
-    return null;
-  }
+  const snap = storage.load('tour-snapshot');
+  return snap.kind === 'ok' ? snap.project : null;
 }
 
 export function clearTourSnapshot(): void {
-  try {
-    if (storedSkyIsNewer(TOUR_SNAPSHOT_KEY)) return;
-    localStorage.removeItem(TOUR_SNAPSHOT_KEY);
-  } catch {
-    /* ignore */
-  }
+  storage.clear('tour-snapshot');
 }

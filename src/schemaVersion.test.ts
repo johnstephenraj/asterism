@@ -52,6 +52,12 @@ it('loads a legacy local save and writes it back with schema version 1', () => {
   expect(JSON.parse(storage.get(STORAGE_KEY)!)).toEqual(expected);
 });
 
+it('treats an explicit schemaVersion 0 like a legacy sky and migrates it to version 1', async () => {
+  const legacy = JSON.parse(legacyJson);
+  const migrated = await open(JSON.stringify({ ...legacy, schemaVersion: 0 }));
+  expect(migrated).toEqual({ ...legacy, schemaVersion: 1, version: 1 });
+});
+
 it('round-trips the actual version 1 sample export without changing fields or counts', async () => {
   const current = await open(currentJson);
   const sample = sampleProject();

@@ -1,0 +1,67 @@
+# CI: the same test gate team-loop runs locally (scripts/team-loop.sh run_tests),
+# run on GitHub for every push to main and every pull request.
+# No secrets, no deploy. Deploy to Vercel stays a manual, human-approved step.
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+# A newer commit on the same pull request cancels the older, superseded run.
+# Pushes to main are never cancelled or replaced: each push run gets its own
+# concurrency group (keyed by its unique run id), so it is never queued behind,
+# or swapped out as the pending run by, another push.
+concurrency:
+  group: ${{ github.event_name == 'pull_request' && format('ci-pr-{0}', github.ref) || format('ci-push-{0}', github.run_id) }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      # Node 26: the version the project is developed and tested on locally
+      # (nvm, see README) and Vercel's default runtime for new projects.
+      # Vite 8 needs at least Node 22.12.
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 26
+          cache: npm
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Typecheck
+        run: npm run typecheck
+
+      - name: Unit tests
+        run: npm test
+
+      - name: Build
+        run: npm run build
+
+      # Playwright needs its browser and Linux system libraries; both projects
+      # (desktop and phone) run in Chromium. The tests start their own Vite
+      # server on 127.0.0.1:5179 (playwright.config.ts webServer).
+      - name: Install Playwright browser
+        run: npx playwright install --with-deps chromium
+
+      - name: Browser tests (e2e)
+        run: npm run test:e2e
+
+      - name: Upload Playwright results on failure
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: playwright-results
+          path: test-results/
+          retention-days: 7
+          if-no-files-found: ignore

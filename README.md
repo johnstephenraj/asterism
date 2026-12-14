@@ -43,11 +43,11 @@ The sample thesis loads on first visit, at **0 holds · 11 thin · 2 open**.
 
 There is no backend, no account, and no AI in the product. Everything stays in your browser's `localStorage`. Clearing site data erases it, so use **Menu → Save a copy (.json)** to keep a backup.
 
-Saved skies and JSON backups use `schemaVersion: 1`. A sky without `schemaVersion` opens as a legacy sky and updates to version 1. Asterism refuses to open a backup from a newer schema and keeps your current sky.
+Saved skies and JSON backups use `schemaVersion: 1`. A sky without `schemaVersion`, or with `schemaVersion: 0`, opens as a legacy sky and updates to version 1. Asterism refuses to open a backup from a newer schema and keeps your current sky.
 
 ## Run it
 
-You need Node.js 22.12 or newer (developed on Node 26, installed with nvm).
+You need Node.js 22.12 or newer (Vite 8's minimum). The project is developed on Node 26, installed with nvm, and CI uses Node 26 too.
 
 ```bash
 npm ci
@@ -59,20 +59,27 @@ npm run preview    # serve the production build
 ## Tests
 
 ```bash
-npm test           # unit tests: the state rules and Draft check (Vitest)
+npm run typecheck  # TypeScript, no output files
+npm test           # unit tests: rules, core, storage, schema, Draft check, CI workflow (Vitest)
 npx playwright install chromium-headless-shell   # first time only
 npm run test:e2e   # the acceptance tests in a browser, desktop and phone (Playwright)
 ```
 
-The browser tests start their own dev server on port 5179. To run them against a deployed site instead:
+The browser tests start their own Vite server on `127.0.0.1:5179` and never reuse one that is already running, so stop anything else on that port first. Phone tests run in an emulated Pixel 7 (Chromium), not on a real phone. To run them against a deployed site instead:
 
 ```bash
 BASE_URL=https://asterism-beryl.vercel.app npm run test:e2e
 ```
 
+## Pipeline: local gate, CI, deploy
+
+- **Local (team-loop):** `scripts/team-loop.sh` runs the test gate on the developer's machine: `npm run typecheck`, `npm test`, `npm run build`, `npm run test:e2e`. It commits and pushes only with `--auto-commit`, after green tests and a `VERDICT: CLEAN` review.
+- **CI (GitHub Actions):** `.github/workflows/ci.yml` runs the same gate on every push to `main` and every pull request (a run for a push to `main` is never cancelled or replaced, because each push run has its own concurrency group; a newer commit on a pull request cancels that pull request's older run), on Ubuntu with Node 26: `npm ci`, typecheck, unit tests, build, `npx playwright install --with-deps chromium`, then the browser tests. It has no secrets, no deploy step, and read-only access to the repository. If it fails, the Playwright results are uploaded as an artifact.
+- **Deploy (CD):** manual, with human approval. Vercel is not connected to GitHub, so a push does not deploy.
+
 ## Deploy
 
-This is a static site, hosted on Vercel's free Hobby tier; settings are in `vercel.json`.
+This is a static site, hosted on Vercel's free Hobby tier; settings are in `vercel.json` (`npm ci`, `npm run build`, output in `dist/`).
 
 ```bash
 vercel deploy --prod
@@ -91,15 +98,24 @@ src/
   App.tsx         the app shell, menu, tour flow
   views/          SkyMap, Sheet (cards), Search, Tour, Ledger, Sources, DraftCheck, forms
 e2e/              Playwright acceptance tests, one file per step
+fixtures/schema/  legacy, current, newer and corrupt sky files for the schema tests
+scripts/          team-loop.sh, the local build / review / test gate
+.github/workflows/ci.yml   CI: the same gate on GitHub Actions
 public/fonts/     Syncopate, Newsreader, IBM Plex Mono (SIL Open Font License)
 asterism-*.md     the build specs, one per step
 ```
 
 ## Architecture
 
-- **Core engine:** `src/rules.ts`, on top of the data model in `src/model.ts`. It decides HOLDS / THIN / OPEN, counts, weakest-first order, next steps, and the "What if I read this?" preview (`whatIfRead`). It imports nothing from React, the DOM or storage, so the same record always gives the same answer, in the browser or in plain Node (`src/core.test.ts`).
-- **Storage adapter:** `src/storage.ts` is the only code that touches `localStorage`. It manages the local collection and active selection. Every sky and exported backup still uses `schemaVersion: 1`. A sky saved by a newer Asterism is reported as such and never overwritten. `src/store.ts` and the UI go through it.
-- **Deliberately not built yet:** a server, accounts or sharing, IndexedDB, a generic graph model, and CI.
+A static React + TypeScript app built with Vite. It runs entirely in the browser.
+
+- **Pure core engine:** `src/rules.ts`, on top of the data model in `src/model.ts`. It decides HOLDS / THIN / OPEN, counts, weakest-first order, next steps, and the "What if I read this?" preview (`whatIfRead`). It imports nothing from React, the DOM or storage, so the same record always gives the same answer, in the browser or in plain Node (`src/core.test.ts`).
+- **Storage adapter:** `src/storage.ts` is the only code that touches `localStorage` (the `StorageAdapter` interface). It manages the collection of skies, the active selection, single-step Undo of a sky deletion, the tour snapshot, and small preferences. `src/store.ts` and the UI go through it.
+- **Data format:**
+  - A sky is a `Project` (`src/model.ts`): `schemaVersion: 1`, `version: 1`, `thesis`, `claims`, `sources`, `starPositions`, `notes`, `template`. A `.json` backup is exactly one `Project`. `version` is an older field that is always written as `1`; `schemaVersion` is the one that decides migration.
+  - **schemaVersion:** a sky without it, or with `schemaVersion: 0`, is a legacy sky (version 0) and is migrated to version 1 by `normalizeProject`. A sky or backup with a higher version is refused and never overwritten; any other version is rejected as invalid. Sample files for each case are in `fixtures/schema/`.
+  - **Multiple skies:** stored under `asterism.skies.v1` as `{ version: 1, currentId, skies: [{ id, updatedAt, project }], deleted }`. `deleted` holds the most recently deleted sky for Undo. The active sky is also copied to the older single-sky key `asterism.project.v1`, and a sky found only there becomes the first entry on the first load.
+- **Deliberately not built:** a backend or server, accounts, sharing, sync, IndexedDB, a generic graph model, and AI deciding states. States come only from the fixed rules. Vercel is not connected to GitHub for automatic deploys.
 
 ## Build steps
 

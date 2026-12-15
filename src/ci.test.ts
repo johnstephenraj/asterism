@@ -4,9 +4,8 @@
  * with no secrets, no deploy step, and read-only repository permissions.
  * The project has no YAML dependency. Concurrency is checked on the parsed
  * workflow: a strict reader for the YAML subset GitHub workflows need (block
- * mappings and sequences, plain/quoted scalars, [a, b] lists). Any other syntax
- * (? complex keys, {flow} mappings, anchors, aliases, << merges, tags, block
- * scalars, escapes) throws, so a key can never hide from the structural checks.
+ * mappings and sequences, scalar keys, and flow collections). Unsupported
+ * syntax throws, so a key can never hide from the structural checks.
  */
 import { describe, expect, it } from 'vitest';
 import workflow from '../.github/workflows/ci.yml?raw';
@@ -54,10 +53,9 @@ describe('CI workflow', () => {
   });
 
   it('never replaces a pending run for a push to main: each push run has its own concurrency group', () => {
-    // GitHub keeps at most one pending run per concurrency group and replaces it
-    // when another run joins, even with cancel-in-progress false. So a push run
-    // must not share a group with any other run: its group must be keyed by the
-    // unique run id, and only pull request runs may share a group (by ref).
+    // GitHub replaces a pending run when another run joins its group, even
+    // with cancel-in-progress false. Check job groups as well as the run group.
+    expect(() => checkPushConcurrency(workflow)).not.toThrow();
     const concurrency = concurrencySettings();
     if (!concurrency.declared) return; // no concurrency at all: nothing can be replaced
     // Declared concurrency must yield a recognized group; never treat it as absent.
@@ -68,50 +66,57 @@ describe('CI workflow', () => {
   });
 
   it('declares concurrency only once, at workflow level, so no job can add a shared group', () => {
-    expect(code.match(CONCURRENCY_KEY_ANY_INDENT) ?? []).toHaveLength(1);
-    expect(code).toMatch(/^(['"]?)concurrency\1[ \t]*:\s*$/m);
-    // Structural check on the parsed workflow and every parsed job mapping.
     const parsed = parseWorkflow(workflow);
     expect(Object.keys(parsed).sort()).toEqual(['concurrency', 'jobs', 'name', 'on', 'permissions']);
     const jobs = asMapping(parsed.jobs, 'jobs');
     expect(Object.keys(jobs)).toEqual(['test']);
-    for (const [name, job] of Object.entries(jobs)) {
-      expect(Object.keys(asMapping(job, `jobs.${name}`))).not.toContain('concurrency');
-    }
+    expect(concurrencyDeclarations(workflow).map(([path]) => path)).toEqual(['workflow']);
   });
 
-  it('catches job-level concurrency however it is written (guards the guard)', () => {
-    // Each mutation adds a shared `ci-push` group to the test job. Every one must
-    // be reported as job-level concurrency or rejected as unsupported YAML.
+  it('rejects a shared group read from the test job in each YAML form', () => {
     const job = (lines: string) => workflow.replace(/^( {4})runs-on:/m, `${lines}\n$1runs-on:`);
-    const caughtAsJobLevel = [
+    const mutations = [
       job('    concurrency: ci-push'),
       job("    'concurrency': ci-push"),
       job('    "concurrency": ci-push'),
       job('    concurrency:\n      group: ci-push'),
       job('    concurrency:   ci-push   # trailing comment'),
-    ];
-    for (const text of caughtAsJobLevel) {
-      expect(text).not.toBe(workflow);
-      expect(() => concurrencySettings(text)).toThrow(/jobs\.test.*not at workflow level/);
-    }
-    const unsupported = [
-      job('    ? concurrency\n    : ci-push'), // the reviewer's complex-key bypass
+      job('    ? concurrency\n    : ci-push'),
       job('    ? concurrency\n    : group: ci-push'),
-      job('    "concurrenc\\u0079": ci-push'), // escape spells the key
+      job('    "concurrenc\\u0079": ci-push'),
+      job('    concurrency: { "group": ci-push }'),
+      workflow.replace(/^ {2}test:\n[\s\S]*$/m, '  test: {runs-on: ubuntu-latest, ? concurrency : {group: ci-push}}\n'),
+    ];
+    for (const text of mutations) {
+      expect(text).not.toBe(workflow);
+      expect(() => checkPushConcurrency(text)).toThrow('jobs.test.concurrency shares a group across pushes');
+    }
+  });
+
+  it('rejects a shared workflow group and checks every job, including later jobs', () => {
+    const shared = workflow.replace(/^concurrency:\n(?: {2}.*\n)+/m, '? concurrency\n: {group: ci-push}\n');
+    expect(() => checkPushConcurrency(shared)).toThrow('workflow.concurrency shares a group across pushes');
+    const uniqueJob = "  extra: {concurrency: '${{ github.sha }}'}\n";
+    expect(() => checkPushConcurrency(workflow + uniqueJob)).not.toThrow();
+    expect(() => checkPushConcurrency(workflow + uniqueJob + '  later: {concurrency: ci-push}\n'))
+      .toThrow('jobs.later.concurrency shares a group across pushes');
+  });
+
+  it('fails closed on unsupported YAML and duplicate keys', () => {
+    const job = (lines: string) => workflow.replace(/^( {4})runs-on:/m, `${lines}\n$1runs-on:`);
+    const unsupported = [
       job('    <<: *shared'), // merge key from an anchor
       job('    concurrency: &shared ci-push'),
       job('    concurrency: !!str ci-push'),
       job('    concurrency: |\n      ci-push'),
-      workflow.replace(/^ {2}test:\n/m, '  test: {concurrency: ci-push}\n  test2:\n'),
       workflow.replace(/^jobs:\n/m, '---\njobs:\n'),
     ];
     for (const text of unsupported) {
       expect(text).not.toBe(workflow);
-      expect(() => concurrencySettings(text)).toThrow(/unsupported YAML|duplicate key/);
+      expect(() => checkPushConcurrency(text)).toThrow(/unsupported YAML/);
     }
     // Duplicate keys are rejected too (a second, later value must not hide).
-    expect(() => concurrencySettings(job('    runs-on: ubuntu-latest'))).toThrow(/duplicate key/);
+    expect(() => checkPushConcurrency(job('    runs-on: ubuntu-latest'))).toThrow(/duplicate key/);
   });
 
   describe('evaluated for real events (not only the written text)', () => {
@@ -177,13 +182,13 @@ describe('CI workflow', () => {
       // An unrecognized key or line inside the block throws instead of being skipped.
       const unknownKey = workflow.replace(/^(\s+)group:/m, '$1grup:');
       expect(() => concurrencySettings(unknownKey)).toThrow(/unrecognized concurrency key/);
-      const unparsable = workflow.replace(/^(\s+)group:\s*.+$/m, '$1? group\n$1: ci-push');
+      const unparsable = workflow.replace(/^(\s+)group:\s*.+$/m, '$1? [group]\n$1: ci-push');
       expect(() => concurrencySettings(unparsable)).toThrow(/unsupported YAML/);
       // Concurrency declared only inside a job (not at the top level) is still declared.
       const jobLevel = workflow
         .replace(/^concurrency:\n(?:[ \t]+.*\n)*/m, '')
         .replace(/^( {4})runs-on:/m, '$1concurrency: ci-push\n$1runs-on:');
-      expect(() => concurrencySettings(jobLevel)).toThrow(/not at workflow level/);
+      expect(() => checkPushConcurrency(jobLevel)).toThrow('jobs.test.concurrency shares a group across pushes');
     });
   });
 
@@ -196,48 +201,58 @@ describe('CI workflow', () => {
 type Context = Record<string, string>;
 type Value = string | boolean;
 
-/** A `concurrency` key at any indent, bare or quoted ('concurrency' / "concurrency"). */
-const CONCURRENCY_KEY_ANY_INDENT = /^[ \t]*(['"]?)concurrency\1[ \t]*:/gm;
-
-/**
- * The concurrency settings, read from the parsed workflow (shorthand or block
- * form). Fails closed: unsupported YAML throws in the parser; concurrency in any
- * job mapping throws (only one workflow-level group may exist); an unknown key
- * in the concurrency mapping throws; so declared concurrency is never read as absent.
- */
-function concurrencySettings(text: string = workflow): {
+type Concurrency = {
   declared: boolean;
   shorthand: boolean;
   group?: string;
   cancel?: string;
-} {
+};
+
+function concurrencyDeclarations(text: string): [string, Yaml][] {
   const parsed = parseWorkflow(text);
   const jobs = asMapping(parsed.jobs, 'jobs');
+  const declarations: [string, Yaml][] = [];
+  if (Object.hasOwn(parsed, 'concurrency')) declarations.push(['workflow', parsed.concurrency]);
   for (const [name, job] of Object.entries(jobs)) {
-    if (Object.hasOwn(asMapping(job, `jobs.${name}`), 'concurrency')) {
-      throw new Error(`concurrency is declared in jobs.${name}, not at workflow level`);
+    const path = `jobs.${name}`;
+    const mapping = asMapping(job, path);
+    if (Object.hasOwn(mapping, 'concurrency')) declarations.push([path, mapping.concurrency]);
+  }
+  return declarations;
+}
+
+function checkPushConcurrency(text: string) {
+  for (const [path, value] of concurrencyDeclarations(text)) {
+    const { group } = readConcurrency(value, `${path}.concurrency`);
+    const groups = ['101', '102', '103'].map((runId) =>
+      String(evaluate(group, {
+        event_name: 'push', ref: 'refs/heads/main', sha: `sha-${runId}`, run_id: runId, run_number: runId,
+      })).toLowerCase(),
+    );
+    if (groups.includes('') || new Set(groups).size !== groups.length) {
+      throw new Error(`${path}.concurrency shares a group across pushes or produces an empty group`);
     }
   }
-  if (!Object.hasOwn(parsed, 'concurrency')) return { declared: false, shorthand: false };
-  const top = parsed.concurrency;
-  if (typeof top === 'string') {
-    if (top === '') throw new Error('concurrency is declared, but no group was recognized');
-    return { declared: true, shorthand: true, group: top };
-  }
-  const settings: { declared: boolean; shorthand: boolean; group?: string; cancel?: string } = {
-    declared: true,
-    shorthand: false,
-  };
-  for (const [key, value] of Object.entries(asMapping(top, 'concurrency'))) {
-    if (typeof value !== 'string') throw new Error(`concurrency.${key} is not a scalar`);
-    if (key === 'group') settings.group = value;
-    else if (key === 'cancel-in-progress') settings.cancel = value;
+}
+
+function concurrencySettings(text: string = workflow): Concurrency {
+  const top = concurrencyDeclarations(text).find(([path]) => path === 'workflow');
+  if (!top) return { declared: false, shorthand: false };
+  return { declared: true, ...readConcurrency(top[1], 'workflow.concurrency') };
+}
+
+function readConcurrency(value: Yaml, path: string): { shorthand: boolean; group: string; cancel?: string } {
+  if (typeof value === 'string' && value !== '') return { shorthand: true, group: value };
+  let group: string | undefined;
+  let cancel: string | undefined;
+  for (const [key, field] of Object.entries(asMapping(value, path))) {
+    if (typeof field !== 'string') throw new Error(`${path}.${key} is not a scalar`);
+    if (key === 'group') group = field;
+    else if (key === 'cancel-in-progress') cancel = field;
     else throw new Error(`unrecognized concurrency key: ${key}`);
   }
-  if (settings.group === undefined || settings.group === '') {
-    throw new Error('concurrency is declared, but no group was recognized');
-  }
-  return settings;
+  if (!group) throw new Error(`${path} is declared without a group`);
+  return { shorthand: false, group, cancel };
 }
 
 type Yaml = string | null | Yaml[] | { [key: string]: Yaml };
@@ -252,11 +267,9 @@ function asMapping(value: Yaml | undefined, path: string): Mapping {
 
 /**
  * Parses the YAML subset a GitHub workflow needs, strictly: block mappings and
- * block sequences (indented by spaces), plain / single-quoted / escape-free
- * double-quoted scalars, flow lists of plain scalars ([main]), and # comments.
- * Everything else is rejected with "unsupported YAML", including ? complex keys,
- * {flow} mappings, &anchors, *aliases, << merge keys, !tags, | > block scalars,
- * backslash escapes, document markers, tabs in indentation, and duplicate keys.
+ * block sequences, implicit and explicit scalar keys, flow mappings, lists of
+ * plain scalars, and comments. Reject syntax outside this subset, including
+ * collection keys, anchors, aliases, merge keys, tags and block scalars.
  */
 function parseWorkflow(text: string): Mapping {
   type Line = { indent: number; text: string; no: number };
@@ -280,13 +293,55 @@ function parseWorkflow(text: string): Mapping {
   /** Splits `key: rest` (rest may be ''), or returns undefined if the line is not a key line. */
   function keyLine(body: string, no: number): { key: string; rest: string } | undefined {
     const m = body.match(
-      /^(?:'((?:[^']|'')*)'|"([^"]*)"|([A-Za-z0-9_$][^:#'"]*?|[A-Za-z0-9_$]))[ \t]*:(?:[ \t]+(.*)|)$/,
+      /^(?:'((?:[^']|'')*)'|("(?:[^"\\]|\\.)*")|([A-Za-z0-9_$][^:#'"\[\]{},]*?|[A-Za-z0-9_$]))[ \t]*:(?:[ \t]+(.*)|)$/,
     );
     if (!m) return undefined;
-    if (m[2] !== undefined && m[2].includes('\\')) fail(no, 'escape in double-quoted key');
-    const key = m[1] !== undefined ? m[1].replace(/''/g, "'") : (m[2] ?? m[3]);
+    const key = m[1] !== undefined ? m[1].replace(/''/g, "'") : m[2] ? doubleQuoted(m[2], no) : m[3];
     if (key === '<<') fail(no, 'merge key');
     return { key, rest: m[4] ?? '' };
+  }
+
+  function doubleQuoted(value: string, no: number): string {
+    try {
+      return JSON.parse(value);
+    } catch {
+      fail(no, 'unsupported escape in double-quoted scalar');
+    }
+  }
+
+  function add(out: Mapping, key: string, value: Yaml, no: number) {
+    if (Object.hasOwn(out, key)) throw new Error(`duplicate key at line ${no}: ${key}`);
+    out[key] = value;
+  }
+
+  function flowMapping(rest: string, no: number): Mapping {
+    const out: Mapping = Object.create(null);
+    // Keep commas inside quoted scalars and nested collections in their entry.
+    const tokens = /'(?:[^']|'')*'|"(?:[^"\\]|\\.)*"|[^'",{}\[\]#]+|./g;
+    const stack = ['}'];
+    let start = 1;
+    for (const token of rest.slice(1).matchAll(tokens)) {
+      const at = token.index + 1;
+      const char = token[0];
+      if (stack.length === 1 && (char === ',' || char === '}')) {
+        let entry = rest.slice(start, at).trim().replace(/^\?\s+/, '');
+        // JSON-style quoted keys may omit the space after the colon.
+        entry = entry.replace(/^('(?:[^']|'')*'|"(?:[^"\\]|\\.)*")\s*:\s*/, '$1: ');
+        if (entry) {
+          const pair = keyLine(entry, no);
+          if (!pair) fail(no, 'expected scalar key in flow mapping');
+          add(out, pair.key, pair.rest ? scalar(pair.rest, no) : null, no);
+        } else if (char === ',') {
+          fail(no, 'empty flow mapping entry');
+        }
+        start = at + 1;
+        if (char === '}' && /^\s*(?:#.*)?$/.test(rest.slice(start))) return out;
+      }
+      if (char === '{' || char === '[') stack.push(char === '{' ? '}' : ']');
+      if ((char === '}' || char === ']') && stack.pop() !== char) fail(no, 'mismatched flow delimiter');
+      if (char === '#' || char === '"' || char === "'") fail(no, 'unsupported flow mapping entry');
+    }
+    fail(no, 'unterminated flow mapping');
   }
 
   function scalar(rest: string, no: number): Yaml {
@@ -296,9 +351,10 @@ function parseWorkflow(text: string): Mapping {
       return m[1].replace(/''/g, "'");
     }
     if (rest.startsWith('"')) {
-      if (!(m = rest.match(/^"([^"\\]*)"(?:[ \t]+#.*)?$/))) fail(no, 'bad or escaped double-quoted scalar');
-      return m[1];
+      if (!(m = rest.match(/^("(?:[^"\\]|\\.)*")(?:[ \t]+#.*)?$/))) fail(no, 'bad double-quoted scalar');
+      return doubleQuoted(m[1], no);
     }
+    if (rest.startsWith('{')) return flowMapping(rest, no);
     if (rest.startsWith('[')) {
       if (!(m = rest.match(/^\[([^[\]{}'"#&*!|>]*)\](?:[ \t]+#.*)?$/))) fail(no, 'unsupported flow sequence');
       const items = m[1].split(',').map((s) => s.trim());
@@ -320,6 +376,10 @@ function parseWorkflow(text: string): Mapping {
   }
 
   function block(indent: number): Yaml {
+    if (lines[pos].text.startsWith('{')) {
+      const line = lines[pos++];
+      return flowMapping(line.text, line.no);
+    }
     return isItem(lines[pos]) ? sequence(indent) : mapping(indent);
   }
 
@@ -329,11 +389,27 @@ function parseWorkflow(text: string): Mapping {
       const line = lines[pos];
       if (line.indent > indent) fail(line.no, 'unexpected indentation');
       if (isItem(line)) fail(line.no, 'sequence item inside a mapping');
+      if (/^\?\s/.test(line.text)) {
+        const entry = keyLine(`${line.text.slice(2).trim()}:`, line.no);
+        if (!entry) fail(line.no, 'expected explicit scalar key');
+        const valueLine = lines[++pos];
+        const value = valueLine?.text.match(/^:(?:[ \t]+(.*)|)$/);
+        if (!valueLine || valueLine.indent !== indent || !value) fail(line.no, 'expected explicit key value');
+        const rest = value[1] ?? '';
+        if (rest && keyLine(rest, valueLine.no)) {
+          const column = indent + valueLine.text.length - rest.length;
+          lines[pos] = { indent: column, text: rest, no: valueLine.no };
+          add(out, entry.key, mapping(column), line.no);
+        } else {
+          pos++;
+          add(out, entry.key, rest ? scalar(rest, valueLine.no) : nested(indent), line.no);
+        }
+        continue;
+      }
       const entry = keyLine(line.text, line.no);
       if (!entry) fail(line.no, `not a key: value line: ${line.text}`);
-      if (Object.hasOwn(out, entry.key)) throw new Error(`duplicate key at line ${line.no}: ${entry.key}`);
       pos++;
-      out[entry.key] = entry.rest === '' ? nested(indent) : scalar(entry.rest, line.no);
+      add(out, entry.key, entry.rest === '' ? nested(indent) : scalar(entry.rest, line.no), line.no);
       if (entry.rest !== '' && lines[pos] && lines[pos].indent > indent) {
         fail(lines[pos].no, 'continuation of a scalar value');
       }
@@ -367,7 +443,7 @@ function parseWorkflow(text: string): Mapping {
 
   if (lines.length === 0) fail(0, 'empty workflow');
   if (lines[0].indent !== 0) fail(lines[0].no, 'top level must not be indented');
-  const root = mapping(0);
+  const root = asMapping(block(0), 'workflow');
   if (pos !== lines.length) fail(lines[pos].no, 'trailing content');
   return root;
 }

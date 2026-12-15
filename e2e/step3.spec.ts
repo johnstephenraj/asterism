@@ -470,11 +470,20 @@ test('6. notes: add, edit, delete; they persist, never change a state, and trave
   await page.getByRole('button', { name: 'Close card' }).click();
   await settled(page);
   const moved = page.getByTestId('star-hb-teacher');
+  await moved.locator('.hit').click({ trial: true });
   const p = await centre(moved);
+  const destination = { x: p.x + 60, y: p.y + 50 };
   await page.mouse.move(p.x, p.y);
   await page.mouse.down();
-  await page.mouse.move(p.x + 60, p.y + 50, { steps: 8 });
+  await page.mouse.move(destination.x, destination.y, { steps: 8 });
+  await expect.poll(async () => {
+    const at = await centre(moved);
+    return Math.hypot(at.x - destination.x, at.y - destination.y);
+  }, { message: 'the star follows the mouse to the drag destination' }).toBeLessThan(2);
   await page.mouse.up();
+  await expect.poll(async () => (await stored(page)).starPositions['hb-teacher'], {
+    message: 'the moved star is persisted before exporting the sky',
+  }).toBeTruthy();
   const movedAt = await centre(moved);
   const dl = page.waitForEvent('download');
   await menu(page, 'Save a copy (.json)');

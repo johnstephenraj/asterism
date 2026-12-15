@@ -2,7 +2,6 @@
  * Step 3 on a phone (Pixel 7 emulation, touch). Simulated, not a real device.
  */
 import { type Page, expect, test } from '@playwright/test';
-import { settled } from './helpers';
 
 const shot = (name: string) => ({ path: `test-results/shots/step3-phone-${name}.png` });
 
@@ -89,7 +88,7 @@ test('3 on a phone: welcome fits, a template in one tap, tap to add, touch-drag 
   await ask.getByRole('button', { name: 'Cancel' }).tap();
   await page.touchscreen.tap(60, 250);
   await expect(ask).toBeVisible();
-  await page.waitForTimeout(300);
+  await ask.evaluate((el) => Promise.all(el.getAnimations().map((animation) => animation.finished)));
   const hb = (await ask.boundingBox())!;
   expect(hb.x).toBeGreaterThanOrEqual(0);
   expect(hb.x + hb.width).toBeLessThanOrEqual(vp.width);
@@ -102,30 +101,63 @@ test('3 on a phone: welcome fits, a template in one tap, tap to add, touch-drag 
   const star = page.getByTestId(`star-${id}`);
   await expect(star).toHaveAttribute('data-state', 'OPEN');
 
-  // Touch-drag it onto "The launch cost is covered".
-  const c = async (sel: string) => {
-    const b = (await page.getByTestId(sel).locator('.hit').boundingBox())!;
-    return { x: b.x + b.width / 2, y: b.y + b.height / 2 };
-  };
+  // Touch-drag it onto "We can afford the launch".
+  const target = page.getByTestId('star-wk-cost');
   await star.locator('.hit').tap();
   await expect(page.getByTestId('sheet')).toBeVisible();
-  await settled(page);
-  const handleBox = (await star.locator('.connect-hit').boundingBox())!;
+  const handle = star.locator('.connect-hit');
+  await handle.tap({ trial: true }); // wait for the selected handle to stabilize and receive input
+  const cdp = await page.context().newCDPSession(page);
+  const touch = (type: 'touchStart' | 'touchMove' | 'touchEnd', point?: { x: number; y: number }) =>
+    cdp.send('Input.dispatchTouchEvent', { type, touchPoints: point ? [{ ...point, id: 0 }] : [] });
+  const pointer = await handle.evaluateHandle((hit) => {
+    const start = { captured: false };
+    // The document listener runs after the app handles pointerdown on the SVG.
+    document.addEventListener('pointerdown', (event) => {
+      start.captured = event.pointerType === 'touch' && event.target === hit &&
+        hit.closest('svg')!.hasPointerCapture(event.pointerId);
+    }, { once: true });
+    return start;
+  });
+  const handleBox = (await handle.boundingBox())!;
   const from = { x: handleBox.x + handleBox.width / 2, y: handleBox.y + handleBox.height / 2 };
-  const underFinger = await page.evaluate(({ x, y }) => {
+  const underFinger = await handle.evaluate((el, { x, y }) => {
     const hit = document.elementFromPoint(x, y);
-    return hit?.closest('[data-connect-handle]') ? 'connection handle' : hit?.outerHTML.slice(0, 200);
+    return hit === el ? 'connection handle' : hit?.outerHTML.slice(0, 200);
   }, from);
   expect(underFinger, `at ${from.x}, ${from.y}`).toBe('connection handle');
-  const to = await c('star-wk-cost');
-  const cdp = await page.context().newCDPSession(page);
-  const touch = (type: 'touchStart' | 'touchMove' | 'touchEnd', pts: { x: number; y: number }[]) =>
-    cdp.send('Input.dispatchTouchEvent', { type, touchPoints: pts.map((p, i) => ({ ...p, id: i })) });
-  await touch('touchStart', [from]);
-  for (let i = 1; i <= 12; i++) await touch('touchMove', [{ x: from.x + ((to.x - from.x) * i) / 12, y: from.y + ((to.y - from.y) * i) / 12 }]);
-  await expect(page.getByTestId('connect-target')).toBeAttached();
+  await touch('touchStart', from);
+  await expect.poll(() => pointer.evaluate((start) => start.captured), {
+    message: 'the map captured the touch that began on the connection handle',
+  }).toBe(true);
+  await pointer.dispose();
+
+  // Pointerdown stops the map animation. Aim at the target in that view.
+  const targetBox = (await target.locator('.hit').boundingBox())!;
+  const dx = targetBox.x + targetBox.width / 2 - from.x;
+  const dy = targetBox.y + targetBox.height / 2 - from.y;
+  const distance = Math.hypot(dx, dy);
+  const move = async (fraction: number) => {
+    const point = { x: from.x + dx * fraction, y: from.y + dy * fraction };
+    await touch('touchMove', point);
+    // CDP acknowledging input does not tell us that the app drew this move.
+    await expect.poll(() => page.evaluate(({ x, y }) => {
+      const line = document.querySelector<SVGLineElement>('.tether-group line');
+      if (!line) return Infinity;
+      const { left, top } = line.ownerSVGElement!.getBoundingClientRect();
+      return Math.hypot(left + line.x2.baseVal.value - x, top + line.y2.baseVal.value - y);
+    }, point), { message: 'the rendered connection tether follows the touch' }).toBeLessThan(2);
+  };
+  // Cross the touch drag threshold, then wait for each rendered move before continuing.
+  const first = Math.min(1, 24 / distance);
+  await move(first);
+  const remainingSteps = Math.ceil(Math.max(0, distance - 24) / 32);
+  for (let step = 1; step <= remainingSteps; step++) {
+    await move(first + (1 - first) * step / remainingSteps);
+  }
+  await expect(target.getByTestId('connect-target')).toBeAttached();
   await page.screenshot(shot('connecting'));
-  await touch('touchEnd', []);
+  await touch('touchEnd');
   await expect.poll(async () => {
     const p = await page.evaluate(() => JSON.parse(localStorage.getItem('asterism.project.v1')!));
     return p.claims.find((x: { id: string }) => x.id === 'wk-cost').restsOnClaimIds;

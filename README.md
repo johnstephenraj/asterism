@@ -239,7 +239,7 @@ The fixed rules stay the only thing that decides HOLDS / THIN / OPEN in every ph
 
 ## Licence
 
-**Not chosen yet: decision pending for John.** Until a licence file is added, the code is all rights reserved by default. The fonts in `public/fonts/` are under the SIL Open Font License; their licence texts are next to them.
+**MIT** — see LICENSE. The fonts in `public/fonts/` are under the SIL Open Font License; their licence texts are next to them.
 
 ## Author
 

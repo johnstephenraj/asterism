@@ -149,10 +149,15 @@ test('2. dialogs are solid: welcome, templates, Add menu, card and tour; the wel
   expect(await bgAlpha(page, '.welcome')).toBeGreaterThanOrEqual(0.95);
   await welcome(page).getByRole('button', { name: 'Start my sky' }).click();
   expect(await bgAlpha(page, '.tpl-card')).toBeGreaterThanOrEqual(0.9);
-  const panel = (await welcome(page).boundingBox())!;
-  const fine = (await welcome(page).locator('.welcome-fine').boundingBox())!;
-  expect(fine.y).toBeGreaterThanOrEqual(panel.y);
-  expect(fine.y + fine.height, 'footer inside the panel border').toBeLessThanOrEqual(panel.y + panel.height - 8);
+  const footerInset = await welcome(page).evaluate(async (panel) => {
+    // Measure both elements together after the welcome animation settles.
+    await Promise.all(panel.getAnimations().map((animation) => animation.finished));
+    const border = panel.getBoundingClientRect();
+    const footer = panel.querySelector('.welcome-fine')!.getBoundingClientRect();
+    return { top: footer.top - border.top, bottom: border.bottom - footer.bottom };
+  });
+  expect(footerInset.top).toBeGreaterThanOrEqual(0);
+  expect(footerInset.bottom, 'footer inside the panel border').toBeGreaterThanOrEqual(8);
   await page.screenshot(shot('2-templates'));
   // A template's "Example points…" notice is showing; opening the Add menu puts it away.
   await welcome(page).getByTestId('template-work').click();

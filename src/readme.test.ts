@@ -13,6 +13,8 @@ import { describe, expect, it } from 'vitest';
 import readme from '../README.md?raw';
 import gitignore from '../.gitignore?raw';
 import workflow from '../.github/workflows/ci.yml?raw';
+import dockerfile from '../Dockerfile?raw';
+import licence from '../LICENSE?raw';
 import tourSource from './views/Tour.tsx?raw';
 import type { Claim, Project, Source } from './model';
 import { assess, countLine } from './rules';
@@ -255,9 +257,23 @@ describe('README content', () => {
     for (const spec of specs) expect(readme).toContain(`\`${spec}\``);
   });
 
-  it('flags the licence decision and keeps deploy manual', () => {
-    expect(readme).toMatch(/## Licence\n\n\*\*Not chosen yet: decision pending for John\.\*\*/);
+  it('states the MIT licence used by the repo and keeps deploy manual', () => {
+    expect(licence).toMatch(/^MIT License\r?$/m);
+    expect(readme).toMatch(/^## Licence\r?\n\r?\n\*\*MIT\*\* — see LICENSE\./m);
     expect(readme).toMatch(/Vercel is not connected to GitHub/);
+  });
+
+  it('documents the Docker image tag, port, health check, and size command', () => {
+    const section = readme.match(/^## Run with Docker\r?\n([\s\S]*?)^## /m)?.[1];
+    const build = workflow.match(/^\s+run: (docker build --tag (\S+) \.)$/m);
+    const port = dockerfile.match(/^EXPOSE ([1-9]\d+)$/m)?.[1];
+    expect(section).toBeDefined();
+    expect(build).not.toBeNull();
+    expect(port).toBe('8080');
+    expect(section).toContain(build![1]);
+    expect(section).toContain(`docker run --rm --init --publish 127.0.0.1:${port}:${port} ${build![2]}`);
+    expect(section).toContain(`curl -i http://127.0.0.1:${port}/healthz`);
+    expect(section).toContain(`docker image inspect --format '{{.Size}}' ${build![2]}`);
   });
 });
 

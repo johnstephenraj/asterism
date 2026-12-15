@@ -156,6 +156,31 @@ npm run build      # type check + production build into dist/
 npm run preview    # serve the production build
 ```
 
+## Run with Docker
+
+With Docker running, open a terminal in this repo and run:
+
+```bash
+docker build --tag asterism:local .
+docker run --rm --init --publish 127.0.0.1:8080:8080 asterism:local
+```
+
+Open [Asterism](http://127.0.0.1:8080) in your browser. The server runs as a non-root user. Press `Ctrl+C` to stop it.
+
+Measured local image: 3.85 MB disk usage (1.36 MB content size), verified 2026-12-15 with `docker images asterism:local`; /healthz returned 200 and server UID was 65534 (non-root).
+
+While it runs, check the server from a second terminal. You should see HTTP 200 and `ok`.
+
+```bash
+curl -i http://127.0.0.1:8080/healthz
+```
+
+Docker reports the local image size in bytes:
+
+```bash
+docker image inspect --format '{{.Size}}' asterism:local
+```
+
 ## Test it
 
 ```bash
@@ -171,6 +196,8 @@ The browser tests start their own Vite server on `127.0.0.1` and never reuse one
 BASE_URL=https://asterism-beryl.vercel.app npm run test:e2e
 ```
 
+After building the Docker image and setting up Playwright, run `bash scripts/test-docker.sh` to check the server's user, health endpoint, and sample sky in a browser.
+
 ## Deploy it
 
 This is a static site, hosted on Vercel's free Hobby tier; settings are in `vercel.json` (`npm ci`, `npm run build`, output in `dist/`). Deploys are manual and human-approved:
@@ -182,7 +209,7 @@ vercel deploy --prod
 ## Pipeline: local gate, CI, deploy
 
 - **Local (team-loop):** `scripts/team-loop.sh` runs the build and review loop on the developer's machine. One agent builds and the other reviews read-only (Claude builds, Codex reviews, or the other way round). The script, not the builder, runs the test gate: `npm run typecheck`, `npm test`, `npm run build`, `npm run test:e2e`. It allows at most three builder runs, starts only from a clean tree, and stops if anyone else commits. It commits and pushes only with `--auto-commit`, after green tests and a `VERDICT: CLEAN` review, and refuses if sensitive-looking paths (`.env*`, `*secret*`, `*.pem`, `*.key`, `credentials*`) changed. Create `.team-loop/STOP` to block auto-commit; add `--dry-run` to preview it. It never deploys.
-- **CI (GitHub Actions):** `.github/workflows/ci.yml` starts a run of the same gate for every push to `main` and every pull request. Each push run has its own concurrency group, keyed by its unique run ID, so a later push cannot cancel it or replace it while it waits. Separate groups allow push runs to run in parallel when GitHub has runner capacity. Runs for the same pull request share one group, and a newer commit there cancels the older, superseded run. The workflow runs on Ubuntu with Node 26: `npm ci`, typecheck, unit tests, build, `npx playwright install --with-deps chromium`, then the browser tests. It has no secrets, no deploy step, and read-only access to the repository. If it fails, the Playwright results are uploaded as an artifact.
+- **CI (GitHub Actions):** `.github/workflows/ci.yml` starts a run of the same gate for every push to `main` and every pull request. Each push run has its own concurrency group, keyed by its unique run ID, so a later push cannot cancel it or replace it while it waits. Separate groups allow push runs to run in parallel when GitHub has runner capacity. Runs for the same pull request share one group, and a newer commit there cancels the older, superseded run. The workflow runs on Ubuntu with Node 26: `npm ci`, typecheck, unit tests, build, `npx playwright install --with-deps chromium`, then the browser tests and a Docker build. It has no secrets, no deploy step, and read-only access to the repository. If it fails, the Playwright results are uploaded as an artifact.
 - **Deploy (CD):** manual, with human approval. Vercel is not connected to GitHub, so a push does not deploy.
 
 ```bash
@@ -227,6 +254,7 @@ The builder never grades its own homework: Claude builds, Codex reviews; Codex b
 | 4.5.2 | CI test completeness, flaky phone drag test | `asterism-step-4-5-2-ci-test-and-flaky-phone-spec.md` |
 | 5.1 | Public-repo audit, this README, architecture diagram | `asterism-step-5-1-public-repo-audit-spec.md` |
 | 5.1.1 | README accuracy fixes | `asterism-step-5-1-1-readme-accuracy-spec.md` |
+| 5.2 | Docker frontend image | `asterism-step-5-2-docker-frontend-spec.md` |
 
 ## Roadmap
 

@@ -1,0 +1,12 @@
+node_modules
+dist
+.git
+.team-loop
+.agents
+.aws
+.codex
+.vercel
+.env*
+test-results
+playwright-report
+*.log

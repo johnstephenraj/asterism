@@ -22,7 +22,7 @@ describe('CI workflow', () => {
     expect(workflow).toMatch(/^on:\n {2}push:\n {4}branches: \[main\]\n {2}pull_request:/m);
   });
 
-  it('runs the team-loop gate in order: install, typecheck, unit, build, browser install, e2e', () => {
+  it('runs the team-loop gate in order, followed by the Docker build', () => {
     expect(runCommands).toEqual([
       'npm ci',
       'npm run typecheck',
@@ -30,7 +30,18 @@ describe('CI workflow', () => {
       'npm run build',
       'npx playwright install --with-deps chromium',
       'npm run test:e2e',
+      'docker build --tag asterism:local .',
     ]);
+  });
+
+  it('builds the Docker image with no registry action or credentials', () => {
+    const jobs = asMapping(parseWorkflow(workflow).jobs, 'jobs');
+    const steps = asMapping(jobs.test, 'jobs.test').steps;
+    expect(steps).toContainEqual({
+      name: 'Build Docker frontend image',
+      run: 'docker build --tag asterism:local .',
+    });
+    expect(code).not.toMatch(/docker\s+(?:login|push)\b|uses:\s*docker\/|--(?:push|secret)\b|\bsecrets\s*\[/i);
   });
 
   it('pins the Node version the project is developed on', () => {

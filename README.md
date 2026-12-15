@@ -16,9 +16,9 @@ Every claim becomes a star, and its colour says how well it holds up:
 
 | Star | State (rules) | On screen | Means |
 |---|---|---|---|
-| Gold | **HOLDS** | Solid | You can stand behind this. It rests on a source you have read, or, for a point of your own, on points that all hold. |
-| Blue | **THIN** | Needs proof | It is backed, but nothing behind it has been read yet, or it rests on a weaker point. |
-| Coral, hollow | **OPEN** | Guess | Nothing behind this yet. |
+| Gold | **HOLDS** | Solid | At least one attached source counts as read, and every claim it rests on holds. A claim of your own (MINE) can also hold with no attached sources if it rests on one or more claims that all hold. |
+| Blue | **THIN** | Needs proof | A claim with backing stays thin when it has attached sources and none counts as read, even if every claim it rests on holds. It also stays thin when it rests on a THIN or OPEN claim, even if an attached source counts as read. |
+| Coral, hollow | **OPEN** | Guess | A claim has no attached sources. For a claim of your own (MINE), it also has no claims underneath it. |
 
 Asterism checks what your argument is *resting on*. It does not check whether a source is true or credible; you do.
 
@@ -27,7 +27,7 @@ Asterism checks what your argument is *resting on*. It does not check whether a 
 States come from fixed rules, never from AI or a score. The same record always gives the same answer. The rules are in [`src/rules.ts`](src/rules.ts):
 
 - **OPEN:** a claim with no source. A claim of your own (MINE) is OPEN only if it has no source and no claims under it.
-- **THIN:** a claim that has backing, but none of its sources counts as read, or one of the claims it rests on is THIN or OPEN.
+- **THIN:** a backed claim with attached sources, none of which counts as read, or a backed claim that rests on a THIN or OPEN claim.
 - **HOLDS:** every other claim: it is not OPEN, at least one of its sources counts as read if it has any, and every claim it rests on HOLDS. So a claim of your own (MINE) with no source attached directly HOLDS when all the claims it rests on hold.
 - **Reading levels:** *Part read* and *Read* count as read. *Abstract* does not.
 - **Weakness travels upward:** a strong claim resting on a weak one is weak too.
@@ -45,7 +45,7 @@ The sample thesis loads on first visit, at **0 holds · 11 thin · 2 open**.
   - A five-step tour, started from the **Take the tour** pill: the big idea and its points, what the colours mean, tap a blue star, mark its proof read and watch it turn gold, then **What's missing**. It runs on the sample thesis and gives your own work back when it ends.
 - **What's missing:** every claim, its state, and why it has that state, weakest first.
 - **Proof:** every source and how much of it you have read.
-- **Writing:** paste a draft to find wording copied six or more words in a row, quotes, claims not in your record, unread sources, and figures with no source.
+- **Writing:** paste a draft to find wording copied six or more words in a row, quotes, citations that have no matching source in your record, unread sources, and figures with no source.
 - **Save and open:** save a copy of everything as a `.json` file (star positions included) and open it again later. Also download as Markdown, as a Sky picture (`.png`), or copy a local plain-text summary.
 - **Multiple skies:** open **Menu → Skies** to switch, create, or delete a sky. You can undo the most recent sky deletion there, even after a reload. Your previous local sky becomes the first entry automatically. JSON files open as separate skies by default. To replace the current sky, use **Menu → Replace from a file** and download its backup first.
 
@@ -147,7 +147,7 @@ asterism-*.md     the build specs, one per step
 
 ## Run it
 
-You need Node.js 22.12 or newer (Vite 8's minimum). The project is developed on Node 26, installed with nvm, and CI uses Node 26 too.
+Use Node.js 26, the version exercised in CI. You can install it with nvm.
 
 ```bash
 npm ci
@@ -226,6 +226,7 @@ The builder never grades its own homework: Claude builds, Codex reviews; Codex b
 | 4.5.1 | Per-push CI concurrency | `asterism-step-4-5-1-ci-concurrency-spec.md` |
 | 4.5.2 | CI test completeness, flaky phone drag test | `asterism-step-4-5-2-ci-test-and-flaky-phone-spec.md` |
 | 5.1 | Public-repo audit, this README, architecture diagram | `asterism-step-5-1-public-repo-audit-spec.md` |
+| 5.1.1 | README accuracy fixes | `asterism-step-5-1-1-readme-accuracy-spec.md` |
 
 ## Roadmap
 
@@ -242,4 +243,4 @@ The fixed rules stay the only thing that decides HOLDS / THIN / OPEN in every ph
 
 ## Author
 
-Built by John<!-- TODO(John): replace with your full name exactly as it appears on LinkedIn -->.
+Built by John Stephen.

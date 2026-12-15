@@ -12,6 +12,7 @@
 import { describe, expect, it } from 'vitest';
 import readme from '../README.md?raw';
 import gitignore from '../.gitignore?raw';
+import workflow from '../.github/workflows/ci.yml?raw';
 import tourSource from './views/Tour.tsx?raw';
 import type { Claim, Project, Source } from './model';
 import { assess, countLine } from './rules';
@@ -171,7 +172,7 @@ describe('README content', () => {
     expect(readme).toContain(`**${line}**`);
   });
 
-  it('states the HOLDS rule as the code applies it, including MINE with no source of its own', () => {
+  it('states the HOLDS and THIN rules as the code applies them', () => {
     const src = (id: string, readingLevel: Source['readingLevel']): Source => ({
       id, title: id, authors: '', year: '', doi: '', citedAs: '', url: '', note: '', readingLevel, savedPassages: [],
     });
@@ -189,13 +190,43 @@ describe('README content', () => {
     // A source on the claim itself must count as read, even when everything under it holds.
     const own = proj([cl('m', 'MINE', ['u'], ['a']), cl('a', 'STATED', ['s'])], [src('u', 'NOT_READ'), src('s', 'READ')]);
     expect(assess(own).byId.m.state).toBe('THIN');
+    const weak = proj([cl('a', 'STATED', ['s'], ['b']), cl('b', 'MEASURED', ['u'])], [src('s', 'READ'), src('u', 'ABSTRACT')]);
+    expect(assess(weak).byId.a.state).toBe('THIN');
 
     const holds = readme.match(/^- \*\*HOLDS:\*\* (.+)$/m)?.[1] ?? '';
     expect(holds).toMatch(/not OPEN/);
     expect(holds).toMatch(/at least one of its sources counts as read if it has any/);
     expect(holds).toMatch(/every claim it rests on HOLDS/);
     expect(holds).toMatch(/\(MINE\) with no source attached directly HOLDS when all the claims it rests on hold/);
-    expect(readme).toMatch(/\| \*\*HOLDS\*\* \| Solid \| .*source you have read, or, for a point of your own, on points that all hold\. \|/);
+    const rows = readme.split(/\r?\n/);
+    expect(rows).toContain(
+      '| Gold | **HOLDS** | Solid | At least one attached source counts as read, and every claim it rests on holds. ' +
+      'A claim of your own (MINE) can also hold with no attached sources if it rests on one or more claims that all hold. |',
+    );
+    expect(rows).toContain(
+      '| Blue | **THIN** | Needs proof | A claim with backing stays thin when it has attached sources and none counts as read, even if every claim it rests on holds. ' +
+      'It also stays thin when it rests on a THIN or OPEN claim, even if an attached source counts as read. |',
+    );
+    expect(rows).toContain(
+      '| Coral, hollow | **OPEN** | Guess | A claim has no attached sources. For a claim of your own (MINE), it also has no claims underneath it. |',
+    );
+  });
+
+  it('credits John Stephen with no placeholder or link in the author section', () => {
+    expect(readme.split(/^## Author\r?$/m)[1]?.trim()).toBe('Built by John Stephen.');
+  });
+
+  it('describes the Writing check as finding citations missing from the source record', () => {
+    const writing = readme.match(/^- \*\*Writing:\*\* (.+)$/m)?.[1] ?? '';
+    expect(writing).toContain('citations that have no matching source in your record');
+    expect(writing).not.toMatch(/claims (?:not in|missing from) (?:your|the) record/i);
+  });
+
+  it('states the Node.js version exercised in CI', () => {
+    const ciVersion = workflow.match(/^\s+node-version: (\d+)$/m)?.[1];
+    expect(ciVersion).toBe('26');
+    const run = readme.match(/^## Run it\r?\n\r?\n(.+)$/m)?.[1];
+    expect(run).toBe(`Use Node.js ${ciVersion}, the version exercised in CI. You can install it with nvm.`);
   });
 
   it('states the tour step count the app shows', () => {

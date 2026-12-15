@@ -50,7 +50,9 @@ jobs:
 
       # Playwright needs its browser and Linux system libraries; both projects
       # (desktop and phone) run in Chromium. The tests start their own Vite
-      # server on 127.0.0.1:5179 (playwright.config.ts webServer).
+      # server on 127.0.0.1 (playwright.config.ts webServer): it asks for port
+      # 5179, Vite takes the next free port if that one is busy, and Playwright
+      # uses the URL that Vite prints.
       - name: Install Playwright browser
         run: npx playwright install --with-deps chromium
 

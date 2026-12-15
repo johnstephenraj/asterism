@@ -65,7 +65,7 @@ npx playwright install chromium-headless-shell   # first time only
 npm run test:e2e   # the acceptance tests in a browser, desktop and phone (Playwright)
 ```
 
-The browser tests start their own Vite server on `127.0.0.1:5179` and never reuse one that is already running, so stop anything else on that port first. Phone tests run in an emulated Pixel 7 (Chromium), not on a real phone. To run them against a deployed site instead:
+The browser tests start their own Vite server on `127.0.0.1` and never reuse one that is already running. They ask for port 5179; if that port is busy, Vite picks the next free port, and Playwright uses the URL Vite prints, so nothing needs to be stopped first. Phone tests run in an emulated Pixel 7 (Chromium), not on a real phone. To run them against a deployed site instead:
 
 ```bash
 BASE_URL=https://asterism-beryl.vercel.app npm run test:e2e
@@ -74,7 +74,7 @@ BASE_URL=https://asterism-beryl.vercel.app npm run test:e2e
 ## Pipeline: local gate, CI, deploy
 
 - **Local (team-loop):** `scripts/team-loop.sh` runs the test gate on the developer's machine: `npm run typecheck`, `npm test`, `npm run build`, `npm run test:e2e`. It commits and pushes only with `--auto-commit`, after green tests and a `VERDICT: CLEAN` review.
-- **CI (GitHub Actions):** `.github/workflows/ci.yml` runs the same gate on every push to `main` and every pull request (a run for a push to `main` is never cancelled or replaced, because each push run has its own concurrency group; a newer commit on a pull request cancels that pull request's older run), on Ubuntu with Node 26: `npm ci`, typecheck, unit tests, build, `npx playwright install --with-deps chromium`, then the browser tests. It has no secrets, no deploy step, and read-only access to the repository. If it fails, the Playwright results are uploaded as an artifact.
+- **CI (GitHub Actions):** `.github/workflows/ci.yml` starts a run of the same gate for every push to `main` and every pull request. Each push run has its own concurrency group, keyed by its unique run id, so a later push can never cancel it or replace it while it waits. Two pushes close together get two separate runs, which run in parallel when GitHub has runner capacity (otherwise they queue, but neither is dropped). Runs for the same pull request share one group, and a newer commit there cancels the older, superseded run. The workflow runs on Ubuntu with Node 26: `npm ci`, typecheck, unit tests, build, `npx playwright install --with-deps chromium`, then the browser tests. It has no secrets, no deploy step, and read-only access to the repository. If it fails, the Playwright results are uploaded as an artifact.
 - **Deploy (CD):** manual, with human approval. Vercel is not connected to GitHub, so a push does not deploy.
 
 ## Deploy
